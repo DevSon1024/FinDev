@@ -1,0 +1,32 @@
+# Build outputs
+.gradle/
+app/build/
+build/
+
+# Local configuration
+local.properties
+
+# C++ build artifacts
+.cxx/
+
+# Environment variables & secrets
+.env
+.env.*
+!.env.example
+
+# Keystore files - NEVER commit
+*.keystore
+*.jks
+keystore.properties
+
+# Generated files
+*-qr.png
+
+# IDE
+.idea/
+*.iml
+.vscode/
+
+# OS
+.DS_Store
+Thumbs.db
