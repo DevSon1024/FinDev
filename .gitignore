@@ -19,9 +19,6 @@ local.properties
 *.jks
 keystore.properties
 
-# Generated files
-*-qr.png
-
 # IDE
 .idea/
 *.iml

@@ -127,3 +127,15 @@ android/app/src/main/
 ## 许可证
 
 MIT
+
+
+## Downloads
+
+[![Release](https://img.shields.io/github/v/release/filehub1/android?include_prereleases&label=release)](https://github.com/filehub1/android/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/filehub1/android/total)](https://github.com/filehub1/android/releases/latest)
+
+## QR Code
+
+Scan to download:
+
+![QR Code](android-qr.png)
