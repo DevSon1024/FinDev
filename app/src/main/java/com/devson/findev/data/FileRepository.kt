@@ -29,16 +29,40 @@ import java.io.File
 
 class FileRepository(private val context: Context) {
 
+    private val prefs = context.getSharedPreferences("findev_prefs", Context.MODE_PRIVATE)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val indexer = FileIndexer()
     private var watcher: FileWatcher? = null
 
     private val _indexerState = MutableStateFlow(
         IndexerState(
+            includeHidden = prefs.getBoolean(KEY_INCLUDE_HIDDEN, false),
             indexedDirs = listOf(Environment.getExternalStorageDirectory().absolutePath)
         )
     )
     val indexerState: StateFlow<IndexerState> = _indexerState.asStateFlow()
+
+    var savedSortOrder: SortOrder
+        get() = SortOrder.entries.firstOrNull {
+            it.name == prefs.getString(KEY_SORT_ORDER, SortOrder.NAME.name)
+        } ?: SortOrder.NAME
+        set(value) {
+            prefs.edit().putString(KEY_SORT_ORDER, value.name).apply()
+        }
+
+    var savedSearchMode: SearchMode
+        get() = SearchMode.entries.firstOrNull {
+            it.name == prefs.getString(KEY_SEARCH_MODE, SearchMode.STRING.name)
+        } ?: SearchMode.STRING
+        set(value) {
+            prefs.edit().putString(KEY_SEARCH_MODE, value.name).apply()
+        }
+
+    var savedSearchInPath: Boolean
+        get() = prefs.getBoolean(KEY_SEARCH_IN_PATH, false)
+        set(value) {
+            prefs.edit().putBoolean(KEY_SEARCH_IN_PATH, value).apply()
+        }
 
     fun startWatching() {
         if (watcher != null) return
@@ -58,20 +82,33 @@ class FileRepository(private val context: Context) {
         watcher = null
     }
 
-    suspend fun rebuildIndex(dirs: List<String>? = null) = withContext(Dispatchers.IO) {
+    suspend fun rebuildIndex(
+        dirs: List<String>? = null,
+        includeHidden: Boolean? = null
+    ) = withContext(Dispatchers.IO) {
         val targetDirs = dirs ?: _indexerState.value.indexedDirs
+        val showHidden = includeHidden ?: _indexerState.value.includeHidden
+        if (includeHidden != null) {
+            prefs.edit().putBoolean(KEY_INCLUDE_HIDDEN, showHidden).apply()
+        }
         _indexerState.update {
-            it.copy(isIndexing = true, indexedDirs = targetDirs, statusText = "Indexing device storage...")
+            it.copy(
+                isIndexing = true,
+                includeHidden = showHidden,
+                indexedDirs = targetDirs,
+                statusText = "Indexing device storage..."
+            )
         }
         runCatching {
-            indexer.rebuild(targetDirs)
+            indexer.rebuild(targetDirs, showHidden)
         }.onSuccess {
             val count = FileIndexerNative.getFileCount()
             _indexerState.update {
                 it.copy(
                     isIndexing = false,
                     fileCount = count,
-                    statusText = "Indexed $count items"
+                    includeHidden = showHidden,
+                    statusText = "Indexed $count items${if (showHidden) " (incl. hidden)" else ""}"
                 )
             }
         }.onFailure { err ->
@@ -173,8 +210,11 @@ class FileRepository(private val context: Context) {
             "mp3", "wav", "ogg", "flac", "aac", "m4a", "mid", "midi", "opus" -> {
                 FilePreview.Media(file.absolutePath, isAudio = true, extension = ext)
             }
-            "mp4", "webm", "mkv", "avi", "mov", "3gp" -> {
+            "mp4", "webm", "mkv", "avi", "mov", "3gp", "m4v", "ts" -> {
                 FilePreview.Media(file.absolutePath, isAudio = false, extension = ext)
+            }
+            "html", "htm", "xhtml", "mhtml", "svg" -> {
+                FilePreview.Web(file.absolutePath, extension = ext)
             }
             else -> {
                 val json = PreviewHelper.getPreview(file.absolutePath)
@@ -215,5 +255,12 @@ class FileRepository(private val context: Context) {
         }
         val decodeOptions = BitmapFactory.Options().apply { this.inSampleSize = inSampleSize }
         return BitmapFactory.decodeFile(path, decodeOptions)
+    }
+
+    companion object {
+        private const val KEY_INCLUDE_HIDDEN = "include_hidden"
+        private const val KEY_SORT_ORDER = "sort_order"
+        private const val KEY_SEARCH_MODE = "search_mode"
+        private const val KEY_SEARCH_IN_PATH = "search_in_path"
     }
 }

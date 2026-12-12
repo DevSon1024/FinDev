@@ -23,8 +23,8 @@ static std::unordered_map<std::string, FileEntry> g_index;
 static std::vector<std::string> g_skipDirs = {"proc", "sys", "dev", "acct", "cache", "data"};
 static std::vector<std::string> g_excludePatterns;
 
-static bool shouldExclude(const std::string& name) {
-    if (!name.empty() && name[0] == '.') return true;
+static bool shouldExclude(const std::string& name, bool includeHidden) {
+    if (!includeHidden && !name.empty() && name[0] == '.') return true;
     for (auto& s : g_skipDirs)
         if (s == name) return true;
     for (auto& pat : g_excludePatterns) {
@@ -48,7 +48,7 @@ static bool shouldExclude(const std::string& name) {
     return false;
 }
 
-static void walkDir(const std::string& dirPath) {
+static void walkDir(const std::string& dirPath, bool includeHidden) {
     DIR* dir = opendir(dirPath.c_str());
     if (!dir) return;
 
@@ -56,7 +56,7 @@ static void walkDir(const std::string& dirPath) {
     while ((entry = readdir(dir)) != nullptr) {
         std::string name = entry->d_name;
         if (name == "." || name == "..") continue;
-        if (shouldExclude(name)) continue;
+        if (shouldExclude(name, includeHidden)) continue;
 
         std::string fullPath = dirPath + "/" + name;
 
@@ -66,7 +66,7 @@ static void walkDir(const std::string& dirPath) {
         bool isDir = S_ISDIR(st.st_mode);
         g_index[fullPath] = {name, fullPath, st.st_size, (long long)st.st_mtime * 1000LL, isDir};
 
-        if (isDir) walkDir(fullPath);
+        if (isDir) walkDir(fullPath, includeHidden);
     }
     closedir(dir);
 }
@@ -84,10 +84,11 @@ extern "C" {
 
 JNIEXPORT void JNICALL
 Java_com_devson_findev_FileIndexerNative_rebuild(
-        JNIEnv* env, jobject, jobjectArray dirs, jobjectArray excludes) {
+        JNIEnv* env, jobject, jobjectArray dirs, jobjectArray excludes, jboolean includeHidden) {
 
     g_index.clear();
     g_excludePatterns.clear();
+    bool showHidden = (includeHidden == JNI_TRUE);
 
     if (excludes) {
         jsize len = env->GetArrayLength(excludes);
@@ -103,7 +104,7 @@ Java_com_devson_findev_FileIndexerNative_rebuild(
     for (jsize i = 0; i < dlen; i++) {
         auto js = (jstring)env->GetObjectArrayElement(dirs, i);
         const char* s = env->GetStringUTFChars(js, nullptr);
-        walkDir(s);
+        walkDir(s, showHidden);
         env->ReleaseStringUTFChars(js, s);
     }
 

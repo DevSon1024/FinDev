@@ -1,5 +1,6 @@
 package com.devson.findev.ui.screens
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -11,8 +12,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -48,36 +51,24 @@ import kotlinx.coroutines.delay
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SearchScreen(
-    repository: FileRepository,
     indexerState: IndexerState,
     hasStorageAccess: Boolean,
+    query: String,
+    searchMode: SearchMode,
+    searchInPath: Boolean,
+    selectedCategory: FileCategory,
+    results: List<FileItem>,
+    isSearching: Boolean,
+    onQueryChange: (String) -> Unit,
+    onSearchModeChange: (SearchMode) -> Unit,
+    onSearchInPathChange: (Boolean) -> Unit,
+    onCategoryChange: (FileCategory) -> Unit,
     onRequestStorageAccess: () -> Unit,
+    onToggleIncludeHidden: (Boolean) -> Unit,
+    onRefreshIndex: () -> Unit,
     onOpenFile: (FileItem) -> Unit,
     onOpenFolder: (String) -> Unit
 ) {
-    var query by remember { mutableStateOf("") }
-    var searchMode by remember { mutableStateOf(SearchMode.STRING) }
-    var searchInPath by remember { mutableStateOf(false) }
-    var selectedCategory by remember { mutableStateOf(FileCategory.ALL) }
-    var results by remember { mutableStateOf<List<FileItem>>(emptyList()) }
-    var isSearching by remember { mutableStateOf(false) }
-
-    LaunchedEffect(query, searchMode, searchInPath, selectedCategory, indexerState.fileCount) {
-        if (query.isBlank()) {
-            results = emptyList()
-            isSearching = false
-            return@LaunchedEffect
-        }
-        isSearching = true
-        delay(120)
-        results = repository.search(
-            query = query,
-            mode = searchMode,
-            searchInPath = searchInPath,
-            category = selectedCategory
-        )
-        isSearching = false
-    }
 
     Column(
         modifier = Modifier
@@ -93,14 +84,14 @@ fun SearchScreen(
 
         OutlinedTextField(
             value = query,
-            onValueChange = { query = it },
+            onValueChange = onQueryChange,
             placeholder = { Text("Search ${indexerState.fileCount} indexed files...") },
             leadingIcon = {
                 Icon(Icons.Default.Search, contentDescription = "Search icon")
             },
             trailingIcon = {
                 if (query.isNotEmpty()) {
-                    IconButton(onClick = { query = "" }) {
+                    IconButton(onClick = { onQueryChange("") }) {
                         Icon(Icons.Default.Clear, contentDescription = "Clear search")
                     }
                 }
@@ -119,27 +110,40 @@ fun SearchScreen(
         Spacer(modifier = Modifier.height(10.dp))
 
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             SearchMode.entries.forEach { mode ->
                 FilterChip(
                     selected = searchMode == mode,
-                    onClick = { searchMode = mode },
+                    onClick = { onSearchModeChange(mode) },
                     label = { Text(mode.label) }
                 )
             }
             FilterChip(
                 selected = searchInPath,
-                onClick = { searchInPath = !searchInPath },
+                onClick = { onSearchInPathChange(!searchInPath) },
                 label = { Text("Match Path") }
             )
+            FilterChip(
+                selected = indexerState.includeHidden,
+                onClick = { onToggleIncludeHidden(!indexerState.includeHidden) },
+                label = { Text("Hidden") }
+            )
+            IconButton(
+                onClick = onRefreshIndex,
+                enabled = !indexerState.isIndexing && hasStorageAccess
+            ) {
+                Icon(Icons.Default.Refresh, contentDescription = "Refresh file index")
+            }
         }
 
         CategoryFilterRow(
             selected = selectedCategory,
-            onSelect = { selectedCategory = it }
+            onSelect = onCategoryChange
         )
 
         if (indexerState.isIndexing || isSearching) {

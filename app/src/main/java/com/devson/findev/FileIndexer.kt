@@ -7,11 +7,11 @@ class FileIndexer {
     var indexedDirs: List<String> = listOf("/storage/emulated/0")
     var excludePatterns: List<String> = emptyList()
 
-    fun rebuild(dirs: List<String>?) {
+    fun rebuild(dirs: List<String>?, includeHidden: Boolean = false) {
         if (dirs != null) indexedDirs = dirs
         status = "indexing"
         val canonical = indexedDirs.map { runCatching { java.io.File(it).canonicalPath }.getOrElse { it } as String }.distinct()
-        FileIndexerNative.rebuild(canonical.toTypedArray(), excludePatterns.toTypedArray())
+        FileIndexerNative.rebuild(canonical.toTypedArray(), excludePatterns.toTypedArray(), includeHidden)
         status = "idle"
     }
 

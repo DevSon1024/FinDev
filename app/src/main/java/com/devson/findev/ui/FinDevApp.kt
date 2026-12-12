@@ -4,6 +4,7 @@ import android.os.Environment
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
@@ -20,6 +21,7 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -36,11 +38,13 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.devson.findev.data.FileRepository
+import com.devson.findev.model.FileCategory
 import com.devson.findev.model.FileItem
 import com.devson.findev.ui.screens.BrowseScreen
 import com.devson.findev.ui.screens.FileViewerScreen
 import com.devson.findev.ui.screens.IndexerStatusScreen
 import com.devson.findev.ui.screens.SearchScreen
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 enum class FinDevRoute(
@@ -70,103 +74,171 @@ fun FinDevApp(
     var browsePath by remember {
         mutableStateOf(Environment.getExternalStorageDirectory().absolutePath)
     }
+    var sortOrder by remember { mutableStateOf(repository.savedSortOrder) }
 
-    val openFile = selectedFile
-    if (openFile != null) {
-        BackHandler { selectedFile = null }
-        FileViewerScreen(
-            fileItem = openFile,
-            repository = repository,
-            onBack = { selectedFile = null }
+    // Hoisted search state so query, filters, and results persist across file open/close and tab switches
+    var searchQuery by remember { mutableStateOf("") }
+    var searchMode by remember { mutableStateOf(repository.savedSearchMode) }
+    var searchInPath by remember { mutableStateOf(repository.savedSearchInPath) }
+    var selectedCategory by remember { mutableStateOf(FileCategory.ALL) }
+    var searchResults by remember { mutableStateOf<List<FileItem>>(emptyList()) }
+    var isSearching by remember { mutableStateOf(false) }
+
+    LaunchedEffect(searchQuery, searchMode, searchInPath, selectedCategory, indexerState.fileCount) {
+        if (searchQuery.isBlank()) {
+            searchResults = emptyList()
+            isSearching = false
+            return@LaunchedEffect
+        }
+        isSearching = true
+        delay(120)
+        searchResults = repository.search(
+            query = searchQuery,
+            mode = searchMode,
+            searchInPath = searchInPath,
+            category = selectedCategory
         )
-        return
+        isSearching = false
     }
 
-    Scaffold(
-        bottomBar = {
-            NavigationBar(
-                containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                tonalElevation = 3.dp
+    Box(modifier = Modifier.fillMaxSize()) {
+        Scaffold(
+            bottomBar = {
+                NavigationBar(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                    tonalElevation = 3.dp
+                ) {
+                    FinDevRoute.entries.forEach { destination ->
+                        val selected = currentRoute == destination.route
+                        NavigationBarItem(
+                            selected = selected,
+                            onClick = {
+                                navController.navigate(destination.route) {
+                                    popUpTo(navController.graph.findStartDestination().id) {
+                                        saveState = true
+                                    }
+                                    launchSingleTop = true
+                                    restoreState = true
+                                }
+                            },
+                            icon = {
+                                Icon(
+                                    imageVector = if (selected) destination.selectedIcon else destination.unselectedIcon,
+                                    contentDescription = destination.label
+                                )
+                            },
+                            label = {
+                                Text(
+                                    text = destination.label,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                                )
+                            }
+                        )
+                    }
+                }
+            }
+        ) { innerPadding ->
+            NavHost(
+                navController = navController,
+                startDestination = FinDevRoute.Search.route,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding),
+                enterTransition = { fadeIn() },
+                exitTransition = { fadeOut() }
             ) {
-                FinDevRoute.entries.forEach { destination ->
-                    val selected = currentRoute == destination.route
-                    NavigationBarItem(
-                        selected = selected,
-                        onClick = {
-                            navController.navigate(destination.route) {
+                composable(FinDevRoute.Search.route) {
+                    SearchScreen(
+                        indexerState = indexerState,
+                        hasStorageAccess = hasStorageAccess,
+                        query = searchQuery,
+                        searchMode = searchMode,
+                        searchInPath = searchInPath,
+                        selectedCategory = selectedCategory,
+                        results = searchResults,
+                        isSearching = isSearching,
+                        onQueryChange = { searchQuery = it },
+                        onSearchModeChange = { mode ->
+                            searchMode = mode
+                            repository.savedSearchMode = mode
+                        },
+                        onSearchInPathChange = { inPath ->
+                            searchInPath = inPath
+                            repository.savedSearchInPath = inPath
+                        },
+                        onCategoryChange = { selectedCategory = it },
+                        onRequestStorageAccess = onRequestStorageAccess,
+                        onToggleIncludeHidden = { includeHidden ->
+                            scope.launch {
+                                repository.rebuildIndex(includeHidden = includeHidden)
+                            }
+                        },
+                        onRefreshIndex = {
+                            scope.launch {
+                                repository.rebuildIndex()
+                            }
+                        },
+                        onOpenFile = { file -> selectedFile = file },
+                        onOpenFolder = { folderPath ->
+                            browsePath = folderPath
+                            navController.navigate(FinDevRoute.Browse.route) {
                                 popUpTo(navController.graph.findStartDestination().id) {
                                     saveState = true
                                 }
                                 launchSingleTop = true
-                                restoreState = true
+                            }
+                        }
+                    )
+                }
+                composable(FinDevRoute.Browse.route) {
+                    BrowseScreen(
+                        repository = repository,
+                        currentPath = browsePath,
+                        showHidden = indexerState.includeHidden,
+                        sortOrder = sortOrder,
+                        hasStorageAccess = hasStorageAccess,
+                        onPathChange = { browsePath = it },
+                        onToggleShowHidden = { includeHidden ->
+                            scope.launch {
+                                repository.rebuildIndex(includeHidden = includeHidden)
                             }
                         },
-                        icon = {
-                            Icon(
-                                imageVector = if (selected) destination.selectedIcon else destination.unselectedIcon,
-                                contentDescription = destination.label
-                            )
+                        onSortOrderChange = { newOrder ->
+                            sortOrder = newOrder
+                            repository.savedSortOrder = newOrder
                         },
-                        label = {
-                            Text(
-                                text = destination.label,
-                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
-                            )
+                        onRequestStorageAccess = onRequestStorageAccess,
+                        onOpenFile = { file -> selectedFile = file }
+                    )
+                }
+                composable(FinDevRoute.Indexer.route) {
+                    IndexerStatusScreen(
+                        indexerState = indexerState,
+                        hasStorageAccess = hasStorageAccess,
+                        onRequestStorageAccess = onRequestStorageAccess,
+                        onToggleIncludeHidden = { includeHidden ->
+                            scope.launch {
+                                repository.rebuildIndex(includeHidden = includeHidden)
+                            }
+                        },
+                        onRebuildIndex = {
+                            scope.launch {
+                                repository.rebuildIndex()
+                            }
                         }
                     )
                 }
             }
         }
-    ) { innerPadding ->
-        NavHost(
-            navController = navController,
-            startDestination = FinDevRoute.Search.route,
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding),
-            enterTransition = { fadeIn() },
-            exitTransition = { fadeOut() }
-        ) {
-            composable(FinDevRoute.Search.route) {
-                SearchScreen(
-                    repository = repository,
-                    indexerState = indexerState,
-                    hasStorageAccess = hasStorageAccess,
-                    onRequestStorageAccess = onRequestStorageAccess,
-                    onOpenFile = { file -> selectedFile = file },
-                    onOpenFolder = { folderPath ->
-                        browsePath = folderPath
-                        navController.navigate(FinDevRoute.Browse.route) {
-                            popUpTo(navController.graph.findStartDestination().id) {
-                                saveState = true
-                            }
-                            launchSingleTop = true
-                        }
-                    }
-                )
-            }
-            composable(FinDevRoute.Browse.route) {
-                BrowseScreen(
-                    repository = repository,
-                    currentPath = browsePath,
-                    hasStorageAccess = hasStorageAccess,
-                    onPathChange = { browsePath = it },
-                    onRequestStorageAccess = onRequestStorageAccess,
-                    onOpenFile = { file -> selectedFile = file }
-                )
-            }
-            composable(FinDevRoute.Indexer.route) {
-                IndexerStatusScreen(
-                    indexerState = indexerState,
-                    hasStorageAccess = hasStorageAccess,
-                    onRequestStorageAccess = onRequestStorageAccess,
-                    onRebuildIndex = {
-                        scope.launch {
-                            repository.rebuildIndex()
-                        }
-                    }
-                )
-            }
+
+        val openFile = selectedFile
+        if (openFile != null) {
+            BackHandler { selectedFile = null }
+            FileViewerScreen(
+                fileItem = openFile,
+                repository = repository,
+                onBack = { selectedFile = null }
+            )
         }
     }
 }

@@ -67,6 +67,7 @@ enum class SortOrder(val label: String) {
 data class IndexerState(
     val isIndexing: Boolean = false,
     val fileCount: Int = 0,
+    val includeHidden: Boolean = false,
     val indexedDirs: List<String> = listOf("/storage/emulated/0"),
     val statusText: String = "Not initialized"
 )
@@ -83,6 +84,7 @@ sealed interface FilePreview {
     data class Image(val bitmap: Bitmap) : FilePreview
     data class Pdf(val path: String, val pageCount: Int) : FilePreview
     data class Media(val path: String, val isAudio: Boolean, val extension: String) : FilePreview
+    data class Web(val path: String, val extension: String) : FilePreview
     data class Unsupported(val extension: String, val reason: String) : FilePreview
     data class Error(val message: String) : FilePreview
 }

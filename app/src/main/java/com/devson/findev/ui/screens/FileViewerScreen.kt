@@ -1,10 +1,19 @@
 package com.devson.findev.ui.screens
 
+import android.annotation.SuppressLint
 import android.graphics.Bitmap
 import android.graphics.pdf.PdfRenderer
 import android.media.MediaPlayer
+import android.net.Uri
 import android.os.ParcelFileDescriptor
+import android.webkit.WebChromeClient
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.MediaController
+import android.widget.VideoView
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -26,10 +35,10 @@ import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.AudioFile
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.VideoFile
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -40,6 +49,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -54,6 +64,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -63,11 +74,13 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
 import com.devson.findev.data.FileRepository
 import com.devson.findev.model.FileItem
 import com.devson.findev.model.FilePreview
 import com.devson.findev.util.FileUtils
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -80,6 +93,7 @@ fun FileViewerScreen(
 ) {
     val context = LocalContext.current
     var preview by remember(fileItem.path) { mutableStateOf<FilePreview>(FilePreview.Loading) }
+    var forceInAppBrowser by remember(fileItem.path) { mutableStateOf(false) }
 
     LaunchedEffect(fileItem.path) {
         preview = FilePreview.Loading
@@ -110,6 +124,13 @@ fun FileViewerScreen(
                     }
                 },
                 actions = {
+                    IconButton(onClick = { forceInAppBrowser = !forceInAppBrowser }) {
+                        Icon(
+                            imageVector = Icons.Default.Language,
+                            contentDescription = if (forceInAppBrowser) "Use native viewer" else "Open in in-app browser",
+                            tint = if (forceInAppBrowser) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                        )
+                    }
                     IconButton(onClick = { FileUtils.shareFile(context, fileItem.path) }) {
                         Icon(Icons.Default.Share, contentDescription = "Share file")
                     }
@@ -125,37 +146,53 @@ fun FileViewerScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            when (val state = preview) {
-                is FilePreview.Loading -> {
-                    CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
-                }
-                is FilePreview.Text -> {
-                    TextPreviewContent(state)
-                }
-                is FilePreview.Image -> {
-                    ZoomableImageContent(state.bitmap, fileItem.name)
-                }
-                is FilePreview.Pdf -> {
-                    PdfViewerContent(state.path, state.pageCount)
-                }
-                is FilePreview.Media -> {
-                    MediaPreviewContent(
-                        fileItem = fileItem,
-                        isAudio = state.isAudio,
-                        onOpenExternal = { FileUtils.openExternally(context, fileItem.path) }
-                    )
-                }
-                is FilePreview.Unsupported -> {
-                    UnsupportedPreviewContent(
-                        reason = state.reason,
-                        onOpenExternal = { FileUtils.openExternally(context, fileItem.path) }
-                    )
-                }
-                is FilePreview.Error -> {
-                    UnsupportedPreviewContent(
-                        reason = state.message,
-                        onOpenExternal = { FileUtils.openExternally(context, fileItem.path) }
-                    )
+            if (forceInAppBrowser) {
+                InAppBrowserContent(path = fileItem.path)
+            } else {
+                when (val state = preview) {
+                    is FilePreview.Loading -> {
+                        CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
+                    }
+                    is FilePreview.Text -> {
+                        TextPreviewContent(state)
+                    }
+                    is FilePreview.Image -> {
+                        ZoomableImageContent(state.bitmap, fileItem.name)
+                    }
+                    is FilePreview.Pdf -> {
+                        PdfViewerContent(state.path, state.pageCount)
+                    }
+                    is FilePreview.Media -> {
+                        if (state.isAudio) {
+                            AudioPlayerContent(
+                                fileItem = fileItem,
+                                onOpenExternal = { FileUtils.openExternally(context, fileItem.path) }
+                            )
+                        } else {
+                            VideoPlayerContent(
+                                fileItem = fileItem,
+                                onOpenExternal = { FileUtils.openExternally(context, fileItem.path) },
+                                onTryInAppBrowser = { forceInAppBrowser = true }
+                            )
+                        }
+                    }
+                    is FilePreview.Web -> {
+                        InAppBrowserContent(path = state.path)
+                    }
+                    is FilePreview.Unsupported -> {
+                        UnsupportedPreviewContent(
+                            reason = state.reason,
+                            onOpenInAppBrowser = { forceInAppBrowser = true },
+                            onOpenExternal = { FileUtils.openExternally(context, fileItem.path) }
+                        )
+                    }
+                    is FilePreview.Error -> {
+                        UnsupportedPreviewContent(
+                            reason = state.message,
+                            onOpenInAppBrowser = { forceInAppBrowser = true },
+                            onOpenExternal = { FileUtils.openExternally(context, fileItem.path) }
+                        )
+                    }
                 }
             }
         }
@@ -315,25 +352,83 @@ private fun PdfViewerContent(path: String, pageCount: Int) {
 }
 
 @Composable
-private fun MediaPreviewContent(
+private fun VideoPlayerContent(
     fileItem: FileItem,
-    isAudio: Boolean,
+    onOpenExternal: () -> Unit,
+    onTryInAppBrowser: () -> Unit
+) {
+    var playbackError by remember(fileItem.path) { mutableStateOf(false) }
+
+    if (playbackError) {
+        UnsupportedPreviewContent(
+            reason = "Built-in VideoView could not decode .${fileItem.extension}. Try the in-app browser or an external player.",
+            onOpenInAppBrowser = onTryInAppBrowser,
+            onOpenExternal = onOpenExternal
+        )
+        return
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black),
+        contentAlignment = Alignment.Center
+    ) {
+        AndroidView(
+            modifier = Modifier.fillMaxSize(),
+            factory = { ctx ->
+                VideoView(ctx).apply {
+                    val controller = MediaController(ctx)
+                    controller.setAnchorView(this)
+                    setMediaController(controller)
+                    setVideoURI(Uri.fromFile(File(fileItem.path)))
+                    setOnPreparedListener { mp ->
+                        mp.isLooping = false
+                        start()
+                    }
+                    setOnErrorListener { _, _, _ ->
+                        playbackError = true
+                        true
+                    }
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun AudioPlayerContent(
+    fileItem: FileItem,
     onOpenExternal: () -> Unit
 ) {
     var isPlaying by remember { mutableStateOf(false) }
+    var positionMs by remember { mutableIntStateOf(0) }
+    var durationMs by remember { mutableIntStateOf(1) }
+
     val player = remember(fileItem.path) {
-        if (isAudio) {
-            runCatching {
-                MediaPlayer().apply {
-                    setDataSource(fileItem.path)
-                    prepare()
-                }
-            }.getOrNull()
-        } else null
+        runCatching {
+            MediaPlayer().apply {
+                setDataSource(fileItem.path)
+                prepare()
+            }
+        }.getOrNull()
+    }
+
+    LaunchedEffect(player, isPlaying) {
+        if (player != null) {
+            durationMs = player.duration.coerceAtLeast(1)
+            while (isPlaying) {
+                positionMs = player.currentPosition
+                delay(250)
+            }
+        }
     }
 
     DisposableEffect(player) {
-        player?.setOnCompletionListener { isPlaying = false }
+        player?.setOnCompletionListener {
+            isPlaying = false
+            positionMs = 0
+        }
         onDispose {
             runCatching { player?.release() }
         }
@@ -351,7 +446,7 @@ private fun MediaPreviewContent(
             shape = MaterialTheme.shapes.extraLarge
         ) {
             Icon(
-                imageVector = if (isAudio) Icons.Default.AudioFile else Icons.Default.VideoFile,
+                imageVector = Icons.Default.AudioFile,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onPrimaryContainer,
                 modifier = Modifier
@@ -371,10 +466,23 @@ private fun MediaPreviewContent(
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        Spacer(modifier = Modifier.height(20.dp))
+        Spacer(modifier = Modifier.height(16.dp))
 
+        if (player != null) {
+            Slider(
+                value = positionMs.toFloat(),
+                onValueChange = { newPos ->
+                    positionMs = newPos.toInt()
+                    player.seekTo(positionMs)
+                },
+                valueRange = 0f..durationMs.toFloat(),
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (isAudio && player != null) {
+            if (player != null) {
                 Button(
                     onClick = {
                         if (isPlaying) {
@@ -403,9 +511,33 @@ private fun MediaPreviewContent(
     }
 }
 
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+private fun InAppBrowserContent(path: String) {
+    AndroidView(
+        modifier = Modifier.fillMaxSize(),
+        factory = { ctx ->
+            WebView(ctx).apply {
+                settings.javaScriptEnabled = true
+                settings.domStorageEnabled = true
+                settings.allowFileAccess = true
+                settings.allowContentAccess = true
+                settings.builtInZoomControls = true
+                settings.displayZoomControls = false
+                settings.mediaPlaybackRequiresUserGesture = false
+                settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                webViewClient = WebViewClient()
+                webChromeClient = WebChromeClient()
+                loadUrl(Uri.fromFile(File(path)).toString())
+            }
+        }
+    )
+}
+
 @Composable
 private fun UnsupportedPreviewContent(
     reason: String,
+    onOpenInAppBrowser: () -> Unit,
     onOpenExternal: () -> Unit
 ) {
     Column(
@@ -421,10 +553,17 @@ private fun UnsupportedPreviewContent(
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         Spacer(modifier = Modifier.height(16.dp))
-        Button(onClick = onOpenExternal) {
-            Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null)
-            Spacer(modifier = Modifier.size(8.dp))
-            Text("Open with External App")
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            FilledTonalButton(onClick = onOpenInAppBrowser) {
+                Icon(Icons.Default.Language, contentDescription = null)
+                Spacer(modifier = Modifier.size(8.dp))
+                Text("In-App Browser")
+            }
+            Button(onClick = onOpenExternal) {
+                Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null)
+                Spacer(modifier = Modifier.size(8.dp))
+                Text("External App")
+            }
         }
     }
 }

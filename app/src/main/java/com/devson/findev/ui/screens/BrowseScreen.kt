@@ -52,16 +52,18 @@ import java.io.File
 fun BrowseScreen(
     repository: FileRepository,
     currentPath: String,
+    showHidden: Boolean,
+    sortOrder: SortOrder,
     hasStorageAccess: Boolean,
     onPathChange: (String) -> Unit,
+    onToggleShowHidden: (Boolean) -> Unit,
+    onSortOrderChange: (SortOrder) -> Unit,
     onRequestStorageAccess: () -> Unit,
     onOpenFile: (FileItem) -> Unit
 ) {
     val rootPath = remember { Environment.getExternalStorageDirectory().absolutePath }
     var items by remember { mutableStateOf<List<FileItem>>(emptyList()) }
     var isLoading by remember { mutableStateOf(false) }
-    var showHidden by remember { mutableStateOf(false) }
-    var sortOrder by remember { mutableStateOf(SortOrder.NAME) }
     var sortMenuExpanded by remember { mutableStateOf(false) }
 
     val canNavigateUp = currentPath != rootPath && File(currentPath).parent != null
@@ -109,7 +111,7 @@ fun BrowseScreen(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
-            IconButton(onClick = { showHidden = !showHidden }) {
+            IconButton(onClick = { onToggleShowHidden(!showHidden) }) {
                 Icon(
                     imageVector = if (showHidden) Icons.Default.Visibility else Icons.Default.VisibilityOff,
                     contentDescription = if (showHidden) "Hide hidden files" else "Show hidden files"
@@ -125,7 +127,7 @@ fun BrowseScreen(
                         DropdownMenuItem(
                             text = { Text("Sort by ${order.label}") },
                             onClick = {
-                                sortOrder = order
+                                onSortOrderChange(order)
                                 sortMenuExpanded = false
                             }
                         )

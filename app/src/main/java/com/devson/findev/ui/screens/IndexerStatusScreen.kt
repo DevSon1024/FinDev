@@ -23,6 +23,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -38,6 +39,7 @@ fun IndexerStatusScreen(
     indexerState: IndexerState,
     hasStorageAccess: Boolean,
     onRequestStorageAccess: () -> Unit,
+    onToggleIncludeHidden: (Boolean) -> Unit,
     onRebuildIndex: () -> Unit
 ) {
     Column(
@@ -96,6 +98,40 @@ fun IndexerStatusScreen(
                     Spacer(modifier = Modifier.size(8.dp))
                     Text(if (indexerState.isIndexing) "Indexing..." else "Rebuild Native Index")
                 }
+            }
+        }
+
+        Card(
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+            ),
+            shape = MaterialTheme.shapes.large,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(20.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Include Hidden Files",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = "Index dotfiles and hidden folders (.) and re-index on toggle.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = indexerState.includeHidden,
+                    onCheckedChange = onToggleIncludeHidden,
+                    enabled = !indexerState.isIndexing && hasStorageAccess
+                )
             }
         }
 
