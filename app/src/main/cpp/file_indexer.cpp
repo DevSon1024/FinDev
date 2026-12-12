@@ -83,7 +83,7 @@ static bool fuzzyMatch(const std::string& text, const std::string& pattern) {
 extern "C" {
 
 JNIEXPORT void JNICALL
-Java_com_exiahuang_filehub_FileIndexerNative_rebuild(
+Java_com_devson_findev_FileIndexerNative_rebuild(
         JNIEnv* env, jobject, jobjectArray dirs, jobjectArray excludes) {
 
     g_index.clear();
@@ -111,13 +111,13 @@ Java_com_exiahuang_filehub_FileIndexerNative_rebuild(
 }
 
 JNIEXPORT jint JNICALL
-Java_com_exiahuang_filehub_FileIndexerNative_getFileCount(JNIEnv*, jobject) {
+Java_com_devson_findev_FileIndexerNative_getFileCount(JNIEnv*, jobject) {
     return (jint)g_index.size();
 }
 
 // Returns JSON string for search results
 JNIEXPORT jstring JNICALL
-Java_com_exiahuang_filehub_FileIndexerNative_search(
+Java_com_devson_findev_FileIndexerNative_search(
         JNIEnv* env, jobject, jstring jQuery, jint maxResults, jstring jtype, jboolean searchInPath) {
 
     const char* query = env->GetStringUTFChars(jQuery, nullptr);

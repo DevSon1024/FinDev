@@ -1,0 +1,219 @@
+package com.devson.findev.data
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.pdf.PdfRenderer
+import android.os.Environment
+import android.os.ParcelFileDescriptor
+import com.devson.findev.FileIndexer
+import com.devson.findev.FileIndexerNative
+import com.devson.findev.FileWatcher
+import com.devson.findev.PreviewHelper
+import com.devson.findev.model.FileCategory
+import com.devson.findev.model.FileItem
+import com.devson.findev.model.FilePreview
+import com.devson.findev.model.IndexerState
+import com.devson.findev.model.SearchMode
+import com.devson.findev.model.SortOrder
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+
+class FileRepository(private val context: Context) {
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val indexer = FileIndexer()
+    private var watcher: FileWatcher? = null
+
+    private val _indexerState = MutableStateFlow(
+        IndexerState(
+            indexedDirs = listOf(Environment.getExternalStorageDirectory().absolutePath)
+        )
+    )
+    val indexerState: StateFlow<IndexerState> = _indexerState.asStateFlow()
+
+    fun startWatching() {
+        if (watcher != null) return
+        watcher = FileWatcher(
+            context = context,
+            getDirs = { _indexerState.value.indexedDirs },
+            onChanged = {
+                scope.launch {
+                    rebuildIndex()
+                }
+            }
+        ).also { it.start() }
+    }
+
+    fun stopWatching() {
+        watcher?.stop()
+        watcher = null
+    }
+
+    suspend fun rebuildIndex(dirs: List<String>? = null) = withContext(Dispatchers.IO) {
+        val targetDirs = dirs ?: _indexerState.value.indexedDirs
+        _indexerState.update {
+            it.copy(isIndexing = true, indexedDirs = targetDirs, statusText = "Indexing device storage...")
+        }
+        runCatching {
+            indexer.rebuild(targetDirs)
+        }.onSuccess {
+            val count = FileIndexerNative.getFileCount()
+            _indexerState.update {
+                it.copy(
+                    isIndexing = false,
+                    fileCount = count,
+                    statusText = "Indexed $count items"
+                )
+            }
+        }.onFailure { err ->
+            _indexerState.update {
+                it.copy(
+                    isIndexing = false,
+                    statusText = "Index error: ${err.message ?: "Unknown"}"
+                )
+            }
+        }
+    }
+
+    suspend fun search(
+        query: String,
+        mode: SearchMode,
+        searchInPath: Boolean,
+        category: FileCategory,
+        maxResults: Int = 200
+    ): List<FileItem> = withContext(Dispatchers.IO) {
+        if (query.isBlank()) return@withContext emptyList()
+        val json = indexer.search(
+            query = query.trim(),
+            max = maxResults,
+            type = mode.nativeType,
+            searchInPath = searchInPath
+        )
+        val array = json.optJSONArray("results") ?: return@withContext emptyList()
+        val items = buildList(array.length()) {
+            for (i in 0 until array.length()) {
+                val obj = array.optJSONObject(i) ?: continue
+                val item = FileItem(
+                    name = obj.optString("name"),
+                    path = obj.optString("path"),
+                    size = obj.optLong("size", 0L),
+                    modified = obj.optLong("modified", 0L),
+                    isDirectory = obj.optBoolean("isDirectory", false)
+                )
+                if (category == FileCategory.ALL || item.category == category) {
+                    add(item)
+                }
+            }
+        }
+        items
+    }
+
+    suspend fun listDirectory(
+        path: String,
+        showHidden: Boolean = false,
+        sortOrder: SortOrder = SortOrder.NAME
+    ): List<FileItem> = withContext(Dispatchers.IO) {
+        val dir = File(path)
+        if (!dir.exists() || !dir.isDirectory) return@withContext emptyList()
+        val children = dir.listFiles() ?: return@withContext emptyList()
+        val mapped = children.asSequence()
+            .filter { showHidden || !it.name.startsWith(".") }
+            .map { file ->
+                FileItem(
+                    name = file.name,
+                    path = file.absolutePath,
+                    size = if (file.isDirectory) 0L else file.length(),
+                    modified = file.lastModified(),
+                    isDirectory = file.isDirectory
+                )
+            }
+            .toList()
+
+        val comparator = when (sortOrder) {
+            SortOrder.NAME -> compareByDescending<FileItem> { it.isDirectory }
+                .thenBy(String.CASE_INSENSITIVE_ORDER) { it.name }
+            SortOrder.MODIFIED -> compareByDescending<FileItem> { it.isDirectory }
+                .thenByDescending { it.modified }
+            SortOrder.SIZE -> compareByDescending<FileItem> { it.isDirectory }
+                .thenByDescending { it.size }
+        }
+        mapped.sortedWith(comparator)
+    }
+
+    suspend fun loadPreview(fileItem: FileItem): FilePreview = withContext(Dispatchers.IO) {
+        val file = File(fileItem.path)
+        if (!file.exists() || !file.canRead()) {
+            return@withContext FilePreview.Error("File not found or permission denied")
+        }
+        val ext = fileItem.extension
+        return@withContext when (ext) {
+            "png", "jpg", "jpeg", "gif", "webp", "bmp" -> {
+                val bitmap = decodeSampledBitmap(file.absolutePath, 2048, 2048)
+                if (bitmap != null) FilePreview.Image(bitmap)
+                else FilePreview.Error("Unable to decode image")
+            }
+            "pdf" -> {
+                runCatching {
+                    ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
+                        PdfRenderer(pfd).use { renderer ->
+                            FilePreview.Pdf(file.absolutePath, renderer.pageCount)
+                        }
+                    }
+                }.getOrElse { FilePreview.Error("Unable to open PDF: ${it.message}") }
+            }
+            "mp3", "wav", "ogg", "flac", "aac", "m4a", "mid", "midi", "opus" -> {
+                FilePreview.Media(file.absolutePath, isAudio = true, extension = ext)
+            }
+            "mp4", "webm", "mkv", "avi", "mov", "3gp" -> {
+                FilePreview.Media(file.absolutePath, isAudio = false, extension = ext)
+            }
+            else -> {
+                val json = PreviewHelper.getPreview(file.absolutePath)
+                if (!json.optBoolean("success", false)) {
+                    FilePreview.Unsupported(
+                        extension = ext,
+                        reason = json.optString("error", "Preview not supported")
+                    )
+                } else {
+                    when (json.optString("contentEncoding")) {
+                        "utf8" -> FilePreview.Text(
+                            content = json.optString("data"),
+                            charset = json.optString("charset", "UTF-8"),
+                            truncated = json.optBoolean("truncated", false),
+                            extension = ext
+                        )
+                        else -> FilePreview.Unsupported(
+                            extension = ext,
+                            reason = "Open externally to view .$ext files"
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private fun decodeSampledBitmap(path: String, reqWidth: Int, reqHeight: Int): Bitmap? {
+        val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(path, options)
+        var inSampleSize = 1
+        val (height, width) = options.outHeight to options.outWidth
+        if (height > reqHeight || width > reqWidth) {
+            val halfHeight = height / 2
+            val halfWidth = width / 2
+            while (halfHeight / inSampleSize >= reqHeight && halfWidth / inSampleSize >= reqWidth) {
+                inSampleSize *= 2
+            }
+        }
+        val decodeOptions = BitmapFactory.Options().apply { this.inSampleSize = inSampleSize }
+        return BitmapFactory.decodeFile(path, decodeOptions)
+    }
+}

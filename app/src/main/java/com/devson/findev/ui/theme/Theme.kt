@@ -1,4 +1,4 @@
-package com.exiahuang.filehub.ui.theme
+package com.devson.findev.ui.theme
 
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -66,7 +66,7 @@ private val ExpressiveShapes = Shapes(
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun FileHubTheme(
+fun FinDevTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     dynamicColor: Boolean = true,
     content: @Composable () -> Unit
