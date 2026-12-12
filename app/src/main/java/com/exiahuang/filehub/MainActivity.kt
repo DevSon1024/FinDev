@@ -6,52 +6,60 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.view.KeyEvent
-import android.view.View
-import android.view.WindowInsets
-import android.view.WindowManager
-import android.webkit.*
+import android.webkit.WebView
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowInsetsCompat
+import com.exiahuang.filehub.ui.FileHubApp
+import com.exiahuang.filehub.ui.theme.FileHubTheme
 
 class MainActivity : AppCompatActivity() {
 
     private lateinit var server: FileApiServer
-    private lateinit var webView: WebView
-    private val PORT get() = getSharedPreferences("filehub", MODE_PRIVATE).getInt("servicePort", 6543).also {
-        android.util.Log.d("FileHub", "MainActivity: using PORT=$it")
-    }
+    private var webView: WebView? = null
+    private var hasStorageAccessState by mutableStateOf(false)
+    private var isServerAliveState by mutableStateOf(false)
+
+    private val PORT
+        get() = getSharedPreferences("filehub", MODE_PRIVATE).getInt("servicePort", 6543).also {
+            android.util.Log.d("FileHub", "MainActivity: using PORT=$it")
+        }
     private val REQ_STORAGE = 1
     private val REQ_MANAGE_ALL = 2
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        setContentView(R.layout.activity_main)
-
-        val rootView = findViewById<View>(android.R.id.content)
-        ViewCompat.setOnApplyWindowInsetsListener(rootView) { view, windowInsets ->
-            val insets = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars())
-            view.setPadding(insets.left, insets.top, insets.right, insets.bottom)
-            WindowInsetsCompat.CONSUMED
-        }
 
         server = FileApiServer(PORT, applicationContext)
         server.start()
+        isServerAliveState = server.isAlive
+        hasStorageAccessState = checkStorageAccess()
         android.util.Log.d("FileHub", "Server started, listeningPort=${server.listeningPort}, isAlive=${server.isAlive}")
 
-        webView = findViewById<WebView>(R.id.webview)
-        val settings = webView.settings
-        settings.javaScriptEnabled = true
-        settings.domStorageEnabled = true
-        settings.allowFileAccess = false
-        settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-        settings.mediaPlaybackRequiresUserGesture = false
-        settings.userAgentString = settings.userAgentString + " FileHub"
-        webView.webViewClient = WebViewClient()
-        webView.webChromeClient = WebChromeClient()
-        webView.loadUrl("http://127.0.0.1:$PORT/index.html")
+        setContent {
+            FileHubTheme {
+                FileHubApp(
+                    port = PORT,
+                    isServerAlive = isServerAliveState,
+                    hasStorageAccess = hasStorageAccessState,
+                    onRequestStorageAccess = { requestStoragePermissions() },
+                    onRebuildIndex = { server.triggerRebuildIfNeeded() },
+                    onSavePort = { newPort ->
+                        getSharedPreferences("filehub", MODE_PRIVATE)
+                            .edit()
+                            .putInt("servicePort", newPort)
+                            .apply()
+                    },
+                    onWebViewCreated = { wv -> webView = wv }
+                )
+            }
+        }
 
         requestStoragePermissions()
     }
@@ -68,19 +76,18 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        webView.onResume()
-        webView.resumeTimers()
-        val hasAccess = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            Environment.isExternalStorageManager()
-        } else {
-            ContextCompat.checkSelfPermission(this, Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
-        }
+        webView?.onResume()
+        webView?.resumeTimers()
+        val hasAccess = checkStorageAccess()
+        hasStorageAccessState = hasAccess
+        isServerAliveState = server.isAlive
         if (hasAccess) server.triggerRebuildIfNeeded()
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == REQ_STORAGE && grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+            hasStorageAccessState = true
             server.triggerRebuildIfNeeded()
         }
     }
@@ -88,30 +95,38 @@ class MainActivity : AppCompatActivity() {
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         return when (keyCode) {
             KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
-                webView.evaluateJavascript("window.dispatchEvent(new CustomEvent('media-play-pause'))", null)
+                webView?.evaluateJavascript("window.dispatchEvent(new CustomEvent('media-play-pause'))", null)
                 true
             }
             KeyEvent.KEYCODE_MEDIA_PLAY -> {
-                webView.evaluateJavascript("window.dispatchEvent(new CustomEvent('media-play'))", null)
+                webView?.evaluateJavascript("window.dispatchEvent(new CustomEvent('media-play'))", null)
                 true
             }
             KeyEvent.KEYCODE_MEDIA_PAUSE -> {
-                webView.evaluateJavascript("window.dispatchEvent(new CustomEvent('media-pause'))", null)
+                webView?.evaluateJavascript("window.dispatchEvent(new CustomEvent('media-pause'))", null)
                 true
             }
             KeyEvent.KEYCODE_MEDIA_STOP -> {
-                webView.evaluateJavascript("window.dispatchEvent(new CustomEvent('media-stop'))", null)
+                webView?.evaluateJavascript("window.dispatchEvent(new CustomEvent('media-stop'))", null)
                 true
             }
             KeyEvent.KEYCODE_MEDIA_NEXT -> {
-                webView.evaluateJavascript("window.dispatchEvent(new CustomEvent('media-next'))", null)
+                webView?.evaluateJavascript("window.dispatchEvent(new CustomEvent('media-next'))", null)
                 true
             }
             KeyEvent.KEYCODE_MEDIA_PREVIOUS -> {
-                webView.evaluateJavascript("window.dispatchEvent(new CustomEvent('media-previous'))", null)
+                webView?.evaluateJavascript("window.dispatchEvent(new CustomEvent('media-previous'))", null)
                 true
             }
             else -> super.onKeyDown(keyCode, event)
+        }
+    }
+
+    private fun checkStorageAccess(): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            Environment.isExternalStorageManager()
+        } else {
+            ContextCompat.checkSelfPermission(this, Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
         }
     }
 
