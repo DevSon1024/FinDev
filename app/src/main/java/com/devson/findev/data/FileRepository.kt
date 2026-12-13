@@ -16,6 +16,7 @@ import com.devson.findev.model.FileItem
 import com.devson.findev.model.FilePreview
 import com.devson.findev.model.IndexerState
 import com.devson.findev.model.SearchMode
+import com.devson.findev.model.SearchPageResult
 import com.devson.findev.model.SortOrder
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -31,9 +32,11 @@ import java.io.File
 class FileRepository(private val context: Context) {
 
     private val prefs = context.getSharedPreferences("findev_prefs", Context.MODE_PRIVATE)
+    private val snapshotFile = File(context.filesDir, "index.bin")
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val indexer = FileIndexer()
     private var watcher: FileWatcher? = null
+    val hasIndexedData: Boolean get() = FileIndexerNative.getFileCount() > 0
 
     private val _indexerState = MutableStateFlow(
         IndexerState(
@@ -69,13 +72,13 @@ class FileRepository(private val context: Context) {
         }
 
     fun startWatching() {
-        if (watcher != null) return
+        if (watcher != null || !hasIndexedData) return
         watcher = FileWatcher(
             context = context,
             getDirs = { _indexerState.value.indexedDirs },
-            onChanged = {
+            onIncrementalChanges = { upserts, removals ->
                 scope.launch {
-                    rebuildIndex()
+                    applyIncrementalChanges(upserts, removals)
                 }
             }
         ).also { it.start() }
@@ -84,6 +87,50 @@ class FileRepository(private val context: Context) {
     fun stopWatching() {
         watcher?.stop()
         watcher = null
+    }
+
+    suspend fun loadCachedSnapshot(): Int = withContext(Dispatchers.IO) {
+        if (!snapshotFile.exists()) return@withContext 0
+        val count = indexer.loadSnapshot(snapshotFile.absolutePath)
+        if (count > 0) {
+            _extensionStats.value = loadExtensionStatsInternal()
+            _indexerState.update {
+                it.copy(
+                    isIndexing = false,
+                    indexedCount = count,
+                    fileCount = count,
+                    statusText = "Loaded $count cached items"
+                )
+            }
+        }
+        count
+    }
+
+    private suspend fun applyIncrementalChanges(
+        upserts: List<String>,
+        removals: List<String>
+    ) = withContext(Dispatchers.IO) {
+        if (_indexerState.value.isIndexing) return@withContext
+        val includeHidden = _indexerState.value.includeHidden
+        var changed = false
+        for (path in removals) {
+            if (indexer.removePath(path)) changed = true
+        }
+        for (path in upserts) {
+            if (indexer.upsertPath(path, includeHidden)) changed = true
+        }
+        if (changed) {
+            val count = FileIndexerNative.getFileCount()
+            _extensionStats.value = loadExtensionStatsInternal()
+            indexer.saveSnapshot(snapshotFile.absolutePath)
+            _indexerState.update {
+                it.copy(
+                    fileCount = count,
+                    indexedCount = count,
+                    statusText = "Indexed $count items${if (includeHidden) " (incl. hidden)" else ""}"
+                )
+            }
+        }
     }
 
     suspend fun rebuildIndex(
@@ -113,7 +160,7 @@ class FileRepository(private val context: Context) {
         }.onSuccess {
             val count = FileIndexerNative.getFileCount()
             val stats = loadExtensionStatsInternal()
-            startWatching()
+            indexer.saveSnapshot(snapshotFile.absolutePath)
             _extensionStats.value = stats
             _indexerState.update {
                 it.copy(
@@ -124,6 +171,7 @@ class FileRepository(private val context: Context) {
                     statusText = "Indexed $count items${if (showHidden) " (incl. hidden)" else ""}"
                 )
             }
+            startWatching()
         }.onFailure { err ->
             _indexerState.update {
                 it.copy(
@@ -140,40 +188,69 @@ class FileRepository(private val context: Context) {
         searchInPath: Boolean,
         category: FileCategory,
         selectedExtensions: Set<String> = emptySet(),
-        maxResults: Int = 200
-    ): List<FileItem> = withContext(Dispatchers.IO) {
+        page: Int = 0,
+        pageSize: Int = DEFAULT_PAGE_SIZE
+    ): SearchPageResult = withContext(Dispatchers.IO) {
         val parsed = parseSearchQuery(query, selectedExtensions)
         if (parsed.keywordQuery.isBlank() && parsed.extensions.isEmpty()) {
-            return@withContext emptyList()
+            return@withContext SearchPageResult(emptyList(), 0)
         }
+
+        val categoryExts = FileCategory.extensionsFor(category)
+        val effectiveExts = when {
+            categoryExts.isEmpty() -> parsed.extensions
+            parsed.extensions.isEmpty() -> categoryExts.toList()
+            else -> parsed.extensions.filter { it in categoryExts }
+        }
+
+        if (categoryExts.isNotEmpty() && parsed.extensions.isNotEmpty() && effectiveExts.isEmpty()) {
+            return@withContext SearchPageResult(emptyList(), 0)
+        }
+
+        val needsPostFilter = category == FileCategory.FOLDER || category == FileCategory.OTHER
+        val fetchOffset = if (needsPostFilter) 0 else page * pageSize
+        val fetchMax = if (needsPostFilter) 2000 else pageSize
 
         var json = indexer.search(
             query = parsed.keywordQuery,
-            max = maxResults,
+            offset = fetchOffset,
+            max = fetchMax,
             type = mode.nativeType,
             searchInPath = searchInPath,
-            extensions = parsed.extensions,
+            extensions = effectiveExts,
             prefixExtensionMatch = false
         )
-        var items = parseSearchResults(json, category)
+        var (items, totalCount) = parseSearchResults(json, category)
 
-        if (items.isEmpty() && parsed.allowPrefixFallback && parsed.extensions.size == 1) {
+        if (items.isEmpty() && parsed.allowPrefixFallback && effectiveExts.size == 1) {
             json = indexer.search(
                 query = parsed.keywordQuery,
-                max = maxResults,
+                offset = fetchOffset,
+                max = fetchMax,
                 type = mode.nativeType,
                 searchInPath = searchInPath,
-                extensions = parsed.extensions,
+                extensions = effectiveExts,
                 prefixExtensionMatch = true
             )
-            items = parseSearchResults(json, category)
+            val fallback = parseSearchResults(json, category)
+            items = fallback.first
+            totalCount = fallback.second
         }
-        items
+
+        if (needsPostFilter) {
+            val filtered = items
+            val fromIndex = (page * pageSize).coerceAtMost(filtered.size)
+            val toIndex = ((page + 1) * pageSize).coerceAtMost(filtered.size)
+            SearchPageResult(filtered.subList(fromIndex, toIndex), filtered.size)
+        } else {
+            SearchPageResult(items, totalCount)
+        }
     }
 
-    private fun parseSearchResults(json: org.json.JSONObject, category: FileCategory): List<FileItem> {
-        val array = json.optJSONArray("results") ?: return emptyList()
-        return buildList(array.length()) {
+    private fun parseSearchResults(json: org.json.JSONObject, category: FileCategory): Pair<List<FileItem>, Int> {
+        val totalCount = json.optInt("totalCount", 0)
+        val array = json.optJSONArray("results") ?: return emptyList<FileItem>() to 0
+        val list = buildList(array.length()) {
             for (i in 0 until array.length()) {
                 val obj = array.optJSONObject(i) ?: continue
                 val name = obj.optString("name")
@@ -194,6 +271,7 @@ class FileRepository(private val context: Context) {
                 }
             }
         }
+        return list to totalCount
     }
 
     private data class ParsedQuery(
@@ -357,6 +435,7 @@ class FileRepository(private val context: Context) {
     }
 
     companion object {
+        const val DEFAULT_PAGE_SIZE = 100
         private const val KEY_INCLUDE_HIDDEN = "include_hidden"
         private const val KEY_SORT_ORDER = "sort_order"
         private const val KEY_SEARCH_MODE = "search_mode"

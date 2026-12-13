@@ -1,34 +1,44 @@
 package com.devson.findev.ui.screens
 
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ChevronLeft
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -38,6 +48,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.devson.findev.model.ExtensionStat
 import com.devson.findev.model.FileCategory
@@ -65,20 +76,32 @@ fun SearchScreen(
     selectedCategory: FileCategory,
     selectedExtensions: Set<String>,
     results: List<FileItem>,
+    totalResultsCount: Int,
+    currentPage: Int,
+    pageSize: Int,
     isSearching: Boolean,
     onQueryChange: (String) -> Unit,
     onSearchModeChange: (SearchMode) -> Unit,
     onSearchInPathChange: (Boolean) -> Unit,
     onCategoryChange: (FileCategory) -> Unit,
     onExtensionsChange: (Set<String>) -> Unit,
+    onPageChange: (Int) -> Unit,
     onRequestStorageAccess: () -> Unit,
     onRefreshIndex: () -> Unit,
     onOpenFile: (FileItem) -> Unit,
     onOpenFolder: (String) -> Unit
 ) {
     val pullToRefreshState = rememberPullToRefreshState()
+    val listState = rememberLazyListState()
     val formattedTotal = NumberFormat.getInstance().format(indexerState.fileCount)
+    val totalPages = ((totalResultsCount + pageSize - 1) / pageSize).coerceAtLeast(1)
     var showExtensionPicker by remember { mutableStateOf(false) }
+
+    LaunchedEffect(currentPage, results) {
+        if (results.isNotEmpty()) {
+            listState.scrollToItem(0)
+        }
+    }
     val contentAlpha by animateFloatAsState(
         targetValue = if (indexerState.isIndexing) 0f else 1f,
         label = "searchContentAlpha"
@@ -212,26 +235,83 @@ fun SearchScreen(
                         }
                         else -> {
                             Column(modifier = Modifier.fillMaxSize()) {
+                                val countLabel = NumberFormat.getInstance().format(totalResultsCount)
+                                val pageSuffix = if (totalPages > 1) " • Page ${currentPage + 1} / $totalPages" else ""
                                 Text(
-                                    text = "${results.size} results",
-                                    style = MaterialTheme.typography.labelLarge,
+                                    text = "$countLabel results$pageSuffix",
+                                    style = MaterialTheme.typography.labelLarge.copy(
+                                        fontFeatureSettings = "tnum"
+                                    ),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.padding(vertical = 4.dp)
                                 )
-                                LazyColumn(
-                                    modifier = Modifier.fillMaxSize(),
-                                    contentPadding = PaddingValues(bottom = 16.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxWidth()
                                 ) {
-                                    items(results, key = { it.path }) { item ->
-                                        FileListItem(
-                                            item = item,
-                                            showPath = true,
-                                            onClick = {
-                                                if (item.isDirectory) onOpenFolder(item.path)
-                                                else onOpenFile(item)
+                                    LazyColumn(
+                                        state = listState,
+                                        modifier = Modifier.fillMaxSize(),
+                                        contentPadding = PaddingValues(
+                                            bottom = if (totalPages > 1) 80.dp else 16.dp
+                                        ),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        items(results, key = { it.path }) { item ->
+                                            FileListItem(
+                                                item = item,
+                                                showPath = true,
+                                                onClick = {
+                                                    if (item.isDirectory) onOpenFolder(item.path)
+                                                    else onOpenFile(item)
+                                                }
+                                            )
+                                        }
+                                    }
+                                    if (totalPages > 1) {
+                                        Surface(
+                                            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.96f),
+                                            shape = RoundedCornerShape(50),
+                                            tonalElevation = 6.dp,
+                                            shadowElevation = 8.dp,
+                                            border = BorderStroke(
+                                                1.dp,
+                                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                                            ),
+                                            modifier = Modifier
+                                                .align(Alignment.BottomCenter)
+                                                .padding(bottom = 14.dp)
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                FilledTonalIconButton(
+                                                    onClick = { if (currentPage > 0) onPageChange(currentPage - 1) },
+                                                    enabled = currentPage > 0 && !isSearching,
+                                                    modifier = Modifier.size(36.dp)
+                                                ) {
+                                                    Icon(Icons.Default.ChevronLeft, contentDescription = "Previous page")
+                                                }
+                                                Text(
+                                                    text = "Page ${currentPage + 1} / $totalPages",
+                                                    style = MaterialTheme.typography.labelLarge.copy(
+                                                        fontFeatureSettings = "tnum"
+                                                    ),
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    modifier = Modifier.padding(horizontal = 4.dp)
+                                                )
+                                                FilledTonalIconButton(
+                                                    onClick = { if (currentPage < totalPages - 1) onPageChange(currentPage + 1) },
+                                                    enabled = currentPage < totalPages - 1 && !isSearching,
+                                                    modifier = Modifier.size(36.dp)
+                                                ) {
+                                                    Icon(Icons.Default.ChevronRight, contentDescription = "Next page")
+                                                }
                                             }
-                                        )
+                                        }
                                     }
                                 }
                             }

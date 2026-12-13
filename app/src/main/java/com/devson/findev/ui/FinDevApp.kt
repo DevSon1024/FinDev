@@ -2,11 +2,22 @@ package com.devson.findev.ui
 
 import android.os.Environment
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Search
@@ -16,20 +27,26 @@ import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -85,6 +102,8 @@ fun FinDevApp(
     var searchInPath by remember { mutableStateOf(repository.savedSearchInPath) }
     var selectedCategory by remember { mutableStateOf(FileCategory.ALL) }
     var selectedExtensions by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var currentPage by remember { mutableIntStateOf(0) }
+    var totalResultsCount by remember { mutableIntStateOf(0) }
     var searchResults by remember { mutableStateOf<List<FileItem>>(emptyList()) }
     var isSearching by remember { mutableStateOf(false) }
 
@@ -94,22 +113,28 @@ fun FinDevApp(
         searchInPath,
         selectedCategory,
         selectedExtensions,
+        currentPage,
         indexerState.fileCount
     ) {
         if (searchQuery.isBlank() && selectedExtensions.isEmpty()) {
             searchResults = emptyList()
+            totalResultsCount = 0
             isSearching = false
             return@LaunchedEffect
         }
         isSearching = true
         delay(120)
-        searchResults = repository.search(
+        val pageResult = repository.search(
             query = searchQuery,
             mode = searchMode,
             searchInPath = searchInPath,
             category = selectedCategory,
-            selectedExtensions = selectedExtensions
+            selectedExtensions = selectedExtensions,
+            page = currentPage,
+            pageSize = FileRepository.DEFAULT_PAGE_SIZE
         )
+        searchResults = pageResult.items
+        totalResultsCount = pageResult.totalCount
         isSearching = false
     }
 
@@ -117,36 +142,75 @@ fun FinDevApp(
         Scaffold(
             bottomBar = {
                 if (currentRoute != ROUTE_FAQ) {
-                    NavigationBar(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceContainer,
                         tonalElevation = 3.dp
                     ) {
-                        FinDevRoute.entries.forEach { destination ->
-                            val selected = currentRoute == destination.route
-                            NavigationBarItem(
-                                selected = selected,
-                                onClick = {
-                                    navController.navigate(destination.route) {
-                                        popUpTo(navController.graph.findStartDestination().id) {
-                                            saveState = true
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .navigationBarsPadding()
+                                .height(56.dp)
+                                .padding(horizontal = 12.dp),
+                            horizontalArrangement = Arrangement.SpaceEvenly,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            FinDevRoute.entries.forEach { destination ->
+                                val selected = currentRoute == destination.route
+                                val pillBg by animateColorAsState(
+                                    targetValue = if (selected) {
+                                        MaterialTheme.colorScheme.secondaryContainer
+                                    } else {
+                                        Color.Transparent
+                                    },
+                                    label = "navPillBg"
+                                )
+                                val contentColor by animateColorAsState(
+                                    targetValue = if (selected) {
+                                        MaterialTheme.colorScheme.onSecondaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                    label = "navContentColor"
+                                )
+
+                                Surface(
+                                    color = pillBg,
+                                    shape = RoundedCornerShape(16.dp),
+                                    modifier = Modifier
+                                        .defaultMinSize(minWidth = 72.dp, minHeight = 44.dp)
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .semantics { this.selected = selected }
+                                        .clickable(role = Role.Tab) {
+                                            navController.navigate(destination.route) {
+                                                popUpTo(navController.graph.findStartDestination().id) {
+                                                    saveState = true
+                                                }
+                                                launchSingleTop = true
+                                                restoreState = true
+                                            }
                                         }
-                                        launchSingleTop = true
-                                        restoreState = true
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = if (selected) destination.selectedIcon else destination.unselectedIcon,
+                                            contentDescription = destination.label,
+                                            tint = contentColor,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                        Text(
+                                            text = destination.label,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                            color = contentColor
+                                        )
                                     }
-                                },
-                                icon = {
-                                    Icon(
-                                        imageVector = if (selected) destination.selectedIcon else destination.unselectedIcon,
-                                        contentDescription = destination.label
-                                    )
-                                },
-                                label = {
-                                    Text(
-                                        text = destination.label,
-                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
-                                    )
                                 }
-                            )
+                            }
                         }
                     }
                 }
@@ -172,18 +236,33 @@ fun FinDevApp(
                         selectedCategory = selectedCategory,
                         selectedExtensions = selectedExtensions,
                         results = searchResults,
+                        totalResultsCount = totalResultsCount,
+                        currentPage = currentPage,
+                        pageSize = FileRepository.DEFAULT_PAGE_SIZE,
                         isSearching = isSearching,
-                        onQueryChange = { searchQuery = it },
+                        onQueryChange = {
+                            searchQuery = it
+                            currentPage = 0
+                        },
                         onSearchModeChange = { mode ->
                             searchMode = mode
                             repository.savedSearchMode = mode
+                            currentPage = 0
                         },
                         onSearchInPathChange = { inPath ->
                             searchInPath = inPath
                             repository.savedSearchInPath = inPath
+                            currentPage = 0
                         },
-                        onCategoryChange = { selectedCategory = it },
-                        onExtensionsChange = { selectedExtensions = it },
+                        onCategoryChange = {
+                            selectedCategory = it
+                            currentPage = 0
+                        },
+                        onExtensionsChange = {
+                            selectedExtensions = it
+                            currentPage = 0
+                        },
+                        onPageChange = { currentPage = it },
                         onRequestStorageAccess = onRequestStorageAccess,
                         onRefreshIndex = {
                             scope.launch {

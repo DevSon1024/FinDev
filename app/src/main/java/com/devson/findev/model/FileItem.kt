@@ -38,6 +38,16 @@ enum class FileCategory(val label: String) {
                 else -> OTHER
             }
         }
+
+        fun extensionsFor(category: FileCategory): Set<String> = when (category) {
+            DOCUMENT -> docExts
+            IMAGE -> imageExts
+            AUDIO -> audioExts
+            VIDEO -> videoExts
+            CODE -> codeExts
+            ARCHIVE -> archiveExts
+            else -> emptySet()
+        }
     }
 }
 
@@ -45,6 +55,12 @@ enum class FileCategory(val label: String) {
 data class ExtensionStat(
     val extension: String,
     val count: Int
+)
+
+@Immutable
+data class SearchPageResult(
+    val items: List<FileItem>,
+    val totalCount: Int
 )
 
 @Immutable

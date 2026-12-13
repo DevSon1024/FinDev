@@ -16,9 +16,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.lifecycleScope
 import com.devson.findev.data.FileRepository
 import com.devson.findev.ui.FinDevApp
 import com.devson.findev.ui.theme.FinDevTheme
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
 
@@ -44,6 +46,13 @@ class MainActivity : ComponentActivity() {
         repository = FileRepository(applicationContext)
         hasStorageAccessState = checkStorageAccess()
 
+        lifecycleScope.launch {
+            repository.loadCachedSnapshot()
+            if (hasStorageAccessState && repository.hasIndexedData) {
+                repository.startWatching()
+            }
+        }
+
         setContent {
             FinDevTheme {
                 FinDevApp(
@@ -53,15 +62,24 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
+    }
 
-        if (!hasStorageAccessState) {
-            requestStoragePermissions()
+    override fun onStart() {
+        super.onStart()
+        hasStorageAccessState = checkStorageAccess()
+        if (hasStorageAccessState && repository.hasIndexedData) {
+            repository.startWatching()
         }
     }
 
     override fun onResume() {
         super.onResume()
         hasStorageAccessState = checkStorageAccess()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        repository.stopWatching()
     }
 
     override fun onDestroy() {

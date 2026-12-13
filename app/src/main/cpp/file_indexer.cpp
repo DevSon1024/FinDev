@@ -4,6 +4,10 @@
 #include <unordered_map>
 #include <algorithm>
 #include <chrono>
+#include <shared_mutex>
+#include <mutex>
+#include <fstream>
+#include <cstdint>
 #include <dirent.h>
 #include <sys/stat.h>
 #include <android/log.h>
@@ -21,8 +25,12 @@ struct FileEntry {
 };
 
 static std::unordered_map<std::string, FileEntry> g_index;
+static std::shared_mutex g_indexMutex;
 static std::vector<std::string> g_skipDirs = {"proc", "sys", "dev", "acct", "cache", "data"};
 static std::vector<std::string> g_excludePatterns;
+
+static constexpr uint32_t SNAPSHOT_MAGIC = 0x46494E44;
+static constexpr uint32_t SNAPSHOT_VERSION = 1;
 
 static std::string extractExtLower(const std::string& name, bool isDir) {
     if (isDir) return "";
@@ -44,11 +52,12 @@ static std::string escapeJson(const std::string& input) {
     return out;
 }
 
-static bool shouldExclude(const std::string& name, bool includeHidden) {
+static bool shouldExclude(const std::string& name, bool includeHidden, const std::vector<std::string>& excludes) {
     if (!includeHidden && !name.empty() && name[0] == '.') return true;
-    for (auto& s : g_skipDirs)
+    for (const auto& s : g_skipDirs) {
         if (s == name) return true;
-    for (auto& pat : g_excludePatterns) {
+    }
+    for (const auto& pat : excludes) {
         auto regex_like = [](const std::string& text, const std::string& pattern) -> bool {
             size_t t = 0, p = 0, star = std::string::npos, match = 0;
             while (t < text.size()) {
@@ -92,7 +101,12 @@ struct ProgressContext {
     }
 };
 
-static void walkDir(const std::string& dirPath, bool includeHidden, ProgressContext& progress) {
+static void walkDir(
+        const std::string& dirPath,
+        bool includeHidden,
+        const std::vector<std::string>& excludes,
+        std::unordered_map<std::string, FileEntry>& targetIndex,
+        ProgressContext& progress) {
     DIR* dir = opendir(dirPath.c_str());
     if (!dir) return;
 
@@ -100,19 +114,20 @@ static void walkDir(const std::string& dirPath, bool includeHidden, ProgressCont
     while ((entry = readdir(dir)) != nullptr) {
         std::string name = entry->d_name;
         if (name == "." || name == "..") continue;
-        if (shouldExclude(name, includeHidden)) continue;
+        if (shouldExclude(name, includeHidden, excludes)) continue;
 
         std::string fullPath = dirPath + "/" + name;
 
         struct stat st{};
-        if (stat(fullPath.c_str(), &st) != 0) continue;
+        if (lstat(fullPath.c_str(), &st) != 0) continue;
+        if (S_ISLNK(st.st_mode)) continue;
 
         bool isDir = S_ISDIR(st.st_mode);
         std::string ext = extractExtLower(name, isDir);
-        g_index[fullPath] = {name, fullPath, ext, st.st_size, (long long)st.st_mtime * 1000LL, isDir};
-        progress.maybeEmit(g_index.size());
+        targetIndex[fullPath] = {name, fullPath, ext, st.st_size, (long long)st.st_mtime * 1000LL, isDir};
+        progress.maybeEmit(targetIndex.size());
 
-        if (isDir) walkDir(fullPath, includeHidden, progress);
+        if (isDir) walkDir(fullPath, includeHidden, excludes, targetIndex, progress);
     }
     closedir(dir);
 }
@@ -138,15 +153,29 @@ static bool matchesExtensions(const FileEntry& e, const std::vector<std::string>
     return false;
 }
 
+static void writeString(std::ofstream& out, const std::string& str) {
+    uint32_t len = static_cast<uint32_t>(str.size());
+    out.write(reinterpret_cast<const char*>(&len), sizeof(len));
+    if (len > 0) out.write(str.data(), len);
+}
+
+static bool readString(std::ifstream& in, std::string& str) {
+    uint32_t len = 0;
+    if (!in.read(reinterpret_cast<char*>(&len), sizeof(len))) return false;
+    if (len > 65536) return false;
+    str.resize(len);
+    if (len > 0 && !in.read(&str[0], len)) return false;
+    return true;
+}
+
 extern "C" {
 
 JNIEXPORT void JNICALL
 Java_com_devson_findev_FileIndexerNative_rebuild(
         JNIEnv* env, jobject, jobjectArray dirs, jobjectArray excludes, jboolean includeHidden, jobject listener) {
 
-    g_index.clear();
-    g_excludePatterns.clear();
     bool showHidden = (includeHidden == JNI_TRUE);
+    std::vector<std::string> localExcludes;
 
     ProgressContext progress;
     progress.env = env;
@@ -164,34 +193,175 @@ Java_com_devson_findev_FileIndexerNative_rebuild(
         for (jsize i = 0; i < len; i++) {
             auto js = (jstring)env->GetObjectArrayElement(excludes, i);
             const char* s = env->GetStringUTFChars(js, nullptr);
-            g_excludePatterns.emplace_back(s);
+            localExcludes.emplace_back(s);
             env->ReleaseStringUTFChars(js, s);
         }
     }
 
+    std::unordered_map<std::string, FileEntry> newIndex;
     jsize dlen = env->GetArrayLength(dirs);
     for (jsize i = 0; i < dlen; i++) {
         auto js = (jstring)env->GetObjectArrayElement(dirs, i);
         const char* s = env->GetStringUTFChars(js, nullptr);
-        walkDir(s, showHidden, progress);
+        walkDir(s, showHidden, localExcludes, newIndex, progress);
         env->ReleaseStringUTFChars(js, s);
     }
 
-    progress.maybeEmit(g_index.size(), true);
-    LOGI("Indexed %zu files", g_index.size());
+    size_t finalCount = newIndex.size();
+    {
+        std::unique_lock<std::shared_mutex> lock(g_indexMutex);
+        g_excludePatterns = std::move(localExcludes);
+        g_index.swap(newIndex);
+    }
+
+    progress.maybeEmit(finalCount, true);
+    LOGI("Indexed %zu files", finalCount);
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_devson_findev_FileIndexerNative_upsertPath(
+        JNIEnv* env, jobject, jstring jPath, jboolean includeHidden) {
+    const char* rawPath = env->GetStringUTFChars(jPath, nullptr);
+    std::string fullPath(rawPath);
+    env->ReleaseStringUTFChars(jPath, rawPath);
+
+    struct stat st{};
+    if (lstat(fullPath.c_str(), &st) != 0 || S_ISLNK(st.st_mode)) {
+        std::unique_lock<std::shared_mutex> lock(g_indexMutex);
+        g_index.erase(fullPath);
+        return JNI_FALSE;
+    }
+
+    auto slash = fullPath.rfind('/');
+    std::string name = (slash == std::string::npos) ? fullPath : fullPath.substr(slash + 1);
+    bool showHidden = (includeHidden == JNI_TRUE);
+
+    std::unique_lock<std::shared_mutex> lock(g_indexMutex);
+    if (shouldExclude(name, showHidden, g_excludePatterns)) {
+        g_index.erase(fullPath);
+        return JNI_FALSE;
+    }
+
+    bool isDir = S_ISDIR(st.st_mode);
+    std::string ext = extractExtLower(name, isDir);
+    g_index[fullPath] = {name, fullPath, ext, st.st_size, (long long)st.st_mtime * 1000LL, isDir};
+    return JNI_TRUE;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_devson_findev_FileIndexerNative_removePath(JNIEnv* env, jobject, jstring jPath) {
+    const char* rawPath = env->GetStringUTFChars(jPath, nullptr);
+    std::string fullPath(rawPath);
+    env->ReleaseStringUTFChars(jPath, rawPath);
+
+    std::unique_lock<std::shared_mutex> lock(g_indexMutex);
+    bool erased = g_index.erase(fullPath) > 0;
+    std::string prefix = fullPath + "/";
+    for (auto it = g_index.begin(); it != g_index.end(); ) {
+        if (it->first.rfind(prefix, 0) == 0) {
+            it = g_index.erase(it);
+            erased = true;
+        } else {
+            ++it;
+        }
+    }
+    return erased ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_devson_findev_FileIndexerNative_saveSnapshot(JNIEnv* env, jobject, jstring jSnapshotPath) {
+    const char* rawPath = env->GetStringUTFChars(jSnapshotPath, nullptr);
+    std::string path(rawPath);
+    env->ReleaseStringUTFChars(jSnapshotPath, rawPath);
+
+    std::ofstream out(path, std::ios::binary | std::ios::trunc);
+    if (!out.is_open()) return JNI_FALSE;
+
+    std::shared_lock<std::shared_mutex> lock(g_indexMutex);
+    uint32_t magic = SNAPSHOT_MAGIC;
+    uint32_t version = SNAPSHOT_VERSION;
+    uint32_t count = static_cast<uint32_t>(g_index.size());
+    out.write(reinterpret_cast<const char*>(&magic), sizeof(magic));
+    out.write(reinterpret_cast<const char*>(&version), sizeof(version));
+    out.write(reinterpret_cast<const char*>(&count), sizeof(count));
+
+    for (const auto& [k, e] : g_index) {
+        writeString(out, e.name);
+        writeString(out, e.path);
+        writeString(out, e.ext);
+        int64_t sizeVal = static_cast<int64_t>(e.size);
+        int64_t modVal = static_cast<int64_t>(e.modified);
+        uint8_t isDirVal = e.isDir ? 1 : 0;
+        out.write(reinterpret_cast<const char*>(&sizeVal), sizeof(sizeVal));
+        out.write(reinterpret_cast<const char*>(&modVal), sizeof(modVal));
+        out.write(reinterpret_cast<const char*>(&isDirVal), sizeof(isDirVal));
+    }
+    return out.good() ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jint JNICALL
+Java_com_devson_findev_FileIndexerNative_loadSnapshot(JNIEnv* env, jobject, jstring jSnapshotPath) {
+    const char* rawPath = env->GetStringUTFChars(jSnapshotPath, nullptr);
+    std::string path(rawPath);
+    env->ReleaseStringUTFChars(jSnapshotPath, rawPath);
+
+    std::ifstream in(path, std::ios::binary);
+    if (!in.is_open()) return 0;
+
+    uint32_t magic = 0, version = 0, count = 0;
+    if (!in.read(reinterpret_cast<char*>(&magic), sizeof(magic)) ||
+        !in.read(reinterpret_cast<char*>(&version), sizeof(version)) ||
+        !in.read(reinterpret_cast<char*>(&count), sizeof(count))) {
+        return 0;
+    }
+    if (magic != SNAPSHOT_MAGIC || version != SNAPSHOT_VERSION || count > 2000000) {
+        return 0;
+    }
+
+    std::unordered_map<std::string, FileEntry> loaded;
+    loaded.reserve(count);
+    for (uint32_t i = 0; i < count; i++) {
+        FileEntry e;
+        int64_t sizeVal = 0, modVal = 0;
+        uint8_t isDirVal = 0;
+        if (!readString(in, e.name) ||
+            !readString(in, e.path) ||
+            !readString(in, e.ext) ||
+            !in.read(reinterpret_cast<char*>(&sizeVal), sizeof(sizeVal)) ||
+            !in.read(reinterpret_cast<char*>(&modVal), sizeof(modVal)) ||
+            !in.read(reinterpret_cast<char*>(&isDirVal), sizeof(isDirVal))) {
+            return 0;
+        }
+        e.size = sizeVal;
+        e.modified = modVal;
+        e.isDir = (isDirVal != 0);
+        loaded[e.path] = std::move(e);
+    }
+
+    size_t loadedCount = loaded.size();
+    {
+        std::unique_lock<std::shared_mutex> lock(g_indexMutex);
+        g_index.swap(loaded);
+    }
+    LOGI("Loaded snapshot with %zu files", loadedCount);
+    return static_cast<jint>(loadedCount);
 }
 
 JNIEXPORT jint JNICALL
 Java_com_devson_findev_FileIndexerNative_getFileCount(JNIEnv*, jobject) {
+    std::shared_lock<std::shared_mutex> lock(g_indexMutex);
     return (jint)g_index.size();
 }
 
 JNIEXPORT jstring JNICALL
 Java_com_devson_findev_FileIndexerNative_getExtensionCounts(JNIEnv* env, jobject) {
     std::unordered_map<std::string, int> counts;
-    for (const auto& [k, e] : g_index) {
-        if (!e.isDir && !e.ext.empty()) {
-            counts[e.ext]++;
+    {
+        std::shared_lock<std::shared_mutex> lock(g_indexMutex);
+        for (const auto& [k, e] : g_index) {
+            if (!e.isDir && !e.ext.empty()) {
+                counts[e.ext]++;
+            }
         }
     }
 
@@ -212,7 +382,7 @@ Java_com_devson_findev_FileIndexerNative_getExtensionCounts(JNIEnv* env, jobject
 
 JNIEXPORT jstring JNICALL
 Java_com_devson_findev_FileIndexerNative_search(
-        JNIEnv* env, jobject, jstring jQuery, jint maxResults, jstring jtype,
+        JNIEnv* env, jobject, jstring jQuery, jint offset, jint maxResults, jstring jtype,
         jboolean searchInPath, jobjectArray jExtensions, jboolean prefixExtensionMatch) {
 
     const char* query = env->GetStringUTFChars(jQuery, nullptr);
@@ -235,6 +405,7 @@ Java_com_devson_findev_FileIndexerNative_search(
     }
     bool prefixMatch = (prefixExtensionMatch == JNI_TRUE);
 
+    std::shared_lock<std::shared_mutex> lock(g_indexMutex);
     std::vector<const FileEntry*> matched;
     matched.reserve(512);
 
@@ -278,18 +449,20 @@ Java_com_devson_findev_FileIndexerNative_search(
         });
     }
 
-    std::string json = "{\"results\":[";
-    int count = 0;
-    for (auto* e : matched) {
-        if (count >= maxResults) break;
-        if (count > 0) json += ',';
+    int totalCount = static_cast<int>(matched.size());
+    int startIdx = std::max(0, static_cast<int>(offset));
+    int endIdx = std::min(totalCount, startIdx + std::max(0, static_cast<int>(maxResults)));
+
+    std::string json = "{\"totalCount\":" + std::to_string(totalCount) + ",\"results\":[";
+    for (int i = startIdx; i < endIdx; i++) {
+        const FileEntry* e = matched[i];
+        if (i > startIdx) json += ',';
         json += "{\"name\":\"" + escapeJson(e->name) + "\","
                 "\"path\":\"" + escapeJson(e->path) + "\","
                 "\"ext\":\"" + escapeJson(e->ext) + "\","
                 "\"size\":"  + std::to_string(e->size) + ","
                 "\"modified\":" + std::to_string(e->modified) + ","
                 "\"isDirectory\":" + (e->isDir ? "true" : "false") + "}";
-        count++;
     }
     json += "]}";
 
