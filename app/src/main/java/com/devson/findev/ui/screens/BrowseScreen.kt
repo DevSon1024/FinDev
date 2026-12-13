@@ -4,6 +4,7 @@ import android.os.Environment
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -15,20 +16,24 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.FolderOpen
-import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -42,22 +47,26 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.devson.findev.data.FileRepository
 import com.devson.findev.model.FileItem
+import com.devson.findev.model.IndexerState
 import com.devson.findev.model.SortOrder
 import com.devson.findev.ui.components.EmptyStateCard
+import com.devson.findev.ui.components.ExpressiveIndexingOverlay
+import com.devson.findev.ui.components.ExpressiveRefreshingBanner
 import com.devson.findev.ui.components.FileListItem
 import com.devson.findev.ui.components.StoragePermissionBanner
 import java.io.File
 
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun BrowseScreen(
     repository: FileRepository,
+    indexerState: IndexerState,
     currentPath: String,
-    showHidden: Boolean,
     sortOrder: SortOrder,
     hasStorageAccess: Boolean,
     onPathChange: (String) -> Unit,
-    onToggleShowHidden: (Boolean) -> Unit,
     onSortOrderChange: (SortOrder) -> Unit,
+    onRefreshIndex: () -> Unit,
     onRequestStorageAccess: () -> Unit,
     onOpenFile: (FileItem) -> Unit
 ) {
@@ -65,6 +74,7 @@ fun BrowseScreen(
     var items by remember { mutableStateOf<List<FileItem>>(emptyList()) }
     var isLoading by remember { mutableStateOf(false) }
     var sortMenuExpanded by remember { mutableStateOf(false) }
+    val pullToRefreshState = rememberPullToRefreshState()
 
     val canNavigateUp = currentPath != rootPath && File(currentPath).parent != null
 
@@ -72,11 +82,11 @@ fun BrowseScreen(
         File(currentPath).parent?.let { onPathChange(it) }
     }
 
-    LaunchedEffect(currentPath, showHidden, sortOrder, hasStorageAccess) {
+    LaunchedEffect(currentPath, indexerState.includeHidden, sortOrder, hasStorageAccess, indexerState.fileCount) {
         isLoading = true
         items = repository.listDirectory(
             path = currentPath,
-            showHidden = showHidden,
+            showHidden = indexerState.includeHidden,
             sortOrder = sortOrder
         )
         isLoading = false
@@ -111,12 +121,6 @@ fun BrowseScreen(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
-            IconButton(onClick = { onToggleShowHidden(!showHidden) }) {
-                Icon(
-                    imageVector = if (showHidden) Icons.Default.Visibility else Icons.Default.VisibilityOff,
-                    contentDescription = if (showHidden) "Hide hidden files" else "Show hidden files"
-                )
-            }
             IconButton(onClick = { sortMenuExpanded = true }) {
                 Icon(Icons.AutoMirrored.Filled.Sort, contentDescription = "Sort files")
                 DropdownMenu(
@@ -136,7 +140,6 @@ fun BrowseScreen(
             }
         }
 
-        // Quick-access storage shortcuts
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -169,32 +172,66 @@ fun BrowseScreen(
             modifier = Modifier.padding(vertical = 4.dp)
         )
 
-        if (isLoading) {
+        if (isLoading && !indexerState.isIndexing) {
             LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
         }
 
-        if (!isLoading && items.isEmpty()) {
-            EmptyStateCard(
-                icon = Icons.Default.FolderOpen,
-                title = "Empty Folder",
-                subtitle = "No visible items in this directory."
-            )
-        } else {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                items(items, key = { it.path }) { item ->
-                    FileListItem(
-                        item = item,
-                        showPath = false,
-                        onClick = {
-                            if (item.isDirectory) onPathChange(item.path)
-                            else onOpenFile(item)
-                        }
-                    )
+        PullToRefreshBox(
+            isRefreshing = indexerState.isIndexing,
+            onRefresh = { if (hasStorageAccess) onRefreshIndex() },
+            state = pullToRefreshState,
+            indicator = {
+                PullToRefreshDefaults.LoadingIndicator(
+                    state = pullToRefreshState,
+                    isRefreshing = indexerState.isIndexing,
+                    modifier = Modifier.align(Alignment.TopCenter)
+                )
+            },
+            modifier = Modifier.fillMaxSize()
+        ) {
+            when {
+                indexerState.isIndexing && items.isEmpty() -> {
+                    ExpressiveIndexingOverlay(indexedCount = indexerState.indexedCount)
                 }
+                !isLoading && items.isEmpty() -> {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState()),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        EmptyStateCard(
+                            icon = Icons.Default.FolderOpen,
+                            title = "Empty Folder",
+                            subtitle = "No visible items in this directory."
+                        )
+                    }
+                }
+                else -> {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(items, key = { it.path }) { item ->
+                            FileListItem(
+                                item = item,
+                                showPath = false,
+                                onClick = {
+                                    if (item.isDirectory) onPathChange(item.path)
+                                    else onOpenFile(item)
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (indexerState.isIndexing && items.isNotEmpty()) {
+                ExpressiveRefreshingBanner(
+                    indexedCount = indexerState.indexedCount,
+                    modifier = Modifier.align(Alignment.TopCenter)
+                )
             }
         }
     }

@@ -168,11 +168,6 @@ fun FinDevApp(
                         },
                         onCategoryChange = { selectedCategory = it },
                         onRequestStorageAccess = onRequestStorageAccess,
-                        onToggleIncludeHidden = { includeHidden ->
-                            scope.launch {
-                                repository.rebuildIndex(includeHidden = includeHidden)
-                            }
-                        },
                         onRefreshIndex = {
                             scope.launch {
                                 repository.rebuildIndex()
@@ -193,19 +188,19 @@ fun FinDevApp(
                 composable(FinDevRoute.Browse.route) {
                     BrowseScreen(
                         repository = repository,
+                        indexerState = indexerState,
                         currentPath = browsePath,
-                        showHidden = indexerState.includeHidden,
                         sortOrder = sortOrder,
                         hasStorageAccess = hasStorageAccess,
                         onPathChange = { browsePath = it },
-                        onToggleShowHidden = { includeHidden ->
-                            scope.launch {
-                                repository.rebuildIndex(includeHidden = includeHidden)
-                            }
-                        },
                         onSortOrderChange = { newOrder ->
                             sortOrder = newOrder
                             repository.savedSortOrder = newOrder
+                        },
+                        onRefreshIndex = {
+                            scope.launch {
+                                repository.rebuildIndex()
+                            }
                         },
                         onRequestStorageAccess = onRequestStorageAccess,
                         onOpenFile = { file -> selectedFile = file }

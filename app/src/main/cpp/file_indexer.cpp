@@ -3,6 +3,7 @@
 #include <vector>
 #include <unordered_map>
 #include <algorithm>
+#include <chrono>
 #include <dirent.h>
 #include <sys/stat.h>
 #include <android/log.h>
@@ -48,7 +49,31 @@ static bool shouldExclude(const std::string& name, bool includeHidden) {
     return false;
 }
 
-static void walkDir(const std::string& dirPath, bool includeHidden) {
+struct ProgressContext {
+    JNIEnv* env = nullptr;
+    jobject listener = nullptr;
+    jmethodID onProgressMethod = nullptr;
+    size_t lastReportedCount = 0;
+    std::chrono::steady_clock::time_point lastReportTime = std::chrono::steady_clock::now();
+
+    void maybeEmit(size_t currentCount, bool force = false) {
+        if (!env || !listener || !onProgressMethod) return;
+        if (!force) {
+            if (currentCount - lastReportedCount < 300) return;
+            auto now = std::chrono::steady_clock::now();
+            auto elapsedMs = std::chrono::duration_cast<std::chrono::milliseconds>(now - lastReportTime).count();
+            if (elapsedMs < 50 && currentCount - lastReportedCount < 500) return;
+            lastReportTime = now;
+        }
+        lastReportedCount = currentCount;
+        env->CallVoidMethod(listener, onProgressMethod, static_cast<jint>(currentCount));
+        if (env->ExceptionCheck()) {
+            env->ExceptionClear();
+        }
+    }
+};
+
+static void walkDir(const std::string& dirPath, bool includeHidden, ProgressContext& progress) {
     DIR* dir = opendir(dirPath.c_str());
     if (!dir) return;
 
@@ -65,8 +90,9 @@ static void walkDir(const std::string& dirPath, bool includeHidden) {
 
         bool isDir = S_ISDIR(st.st_mode);
         g_index[fullPath] = {name, fullPath, st.st_size, (long long)st.st_mtime * 1000LL, isDir};
+        progress.maybeEmit(g_index.size());
 
-        if (isDir) walkDir(fullPath, includeHidden);
+        if (isDir) walkDir(fullPath, includeHidden, progress);
     }
     closedir(dir);
 }
@@ -84,11 +110,22 @@ extern "C" {
 
 JNIEXPORT void JNICALL
 Java_com_devson_findev_FileIndexerNative_rebuild(
-        JNIEnv* env, jobject, jobjectArray dirs, jobjectArray excludes, jboolean includeHidden) {
+        JNIEnv* env, jobject, jobjectArray dirs, jobjectArray excludes, jboolean includeHidden, jobject listener) {
 
     g_index.clear();
     g_excludePatterns.clear();
     bool showHidden = (includeHidden == JNI_TRUE);
+
+    ProgressContext progress;
+    progress.env = env;
+    progress.listener = listener;
+    if (listener != nullptr) {
+        jclass listenerCls = env->GetObjectClass(listener);
+        if (listenerCls != nullptr) {
+            progress.onProgressMethod = env->GetMethodID(listenerCls, "onProgress", "(I)V");
+            env->DeleteLocalRef(listenerCls);
+        }
+    }
 
     if (excludes) {
         jsize len = env->GetArrayLength(excludes);
@@ -104,10 +141,11 @@ Java_com_devson_findev_FileIndexerNative_rebuild(
     for (jsize i = 0; i < dlen; i++) {
         auto js = (jstring)env->GetObjectArrayElement(dirs, i);
         const char* s = env->GetStringUTFChars(js, nullptr);
-        walkDir(s, showHidden);
+        walkDir(s, showHidden, progress);
         env->ReleaseStringUTFChars(js, s);
     }
 
+    progress.maybeEmit(g_index.size(), true);
     LOGI("Indexed %zu files", g_index.size());
 }
 

@@ -94,18 +94,24 @@ class FileRepository(private val context: Context) {
         _indexerState.update {
             it.copy(
                 isIndexing = true,
+                indexedCount = 0,
                 includeHidden = showHidden,
                 indexedDirs = targetDirs,
                 statusText = "Indexing device storage..."
             )
         }
         runCatching {
-            indexer.rebuild(targetDirs, showHidden)
+            indexer.rebuild(targetDirs, showHidden) { count ->
+                _indexerState.update { current ->
+                    current.copy(indexedCount = count)
+                }
+            }
         }.onSuccess {
             val count = FileIndexerNative.getFileCount()
             _indexerState.update {
                 it.copy(
                     isIndexing = false,
+                    indexedCount = count,
                     fileCount = count,
                     includeHidden = showHidden,
                     statusText = "Indexed $count items${if (showHidden) " (incl. hidden)" else ""}"

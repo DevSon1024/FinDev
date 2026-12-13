@@ -19,7 +19,8 @@ import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ContainedLoadingIndicator
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -33,7 +34,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.devson.findev.model.IndexerState
+import java.text.NumberFormat
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun IndexerStatusScreen(
     indexerState: IndexerState,
@@ -67,14 +70,19 @@ fun IndexerStatusScreen(
                 modifier = Modifier.padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                val displayCount = if (indexerState.isIndexing) indexerState.indexedCount else indexerState.fileCount
                 Text(
-                    text = "${indexerState.fileCount}",
-                    style = MaterialTheme.typography.displaySmall,
+                    text = NumberFormat.getInstance().format(displayCount),
+                    style = MaterialTheme.typography.displaySmall.copy(fontFeatureSettings = "tnum"),
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onPrimaryContainer
                 )
                 Text(
-                    text = "Indexed files & folders (${indexerState.statusText})",
+                    text = if (indexerState.isIndexing) {
+                        "Scanning files into memory..."
+                    } else {
+                        "Indexed files & folders (${indexerState.statusText})"
+                    },
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onPrimaryContainer
                 )
@@ -84,9 +92,8 @@ fun IndexerStatusScreen(
                     enabled = !indexerState.isIndexing && hasStorageAccess
                 ) {
                     if (indexerState.isIndexing) {
-                        CircularProgressIndicator(
-                            strokeWidth = 2.dp,
-                            modifier = Modifier.size(18.dp)
+                        ContainedLoadingIndicator(
+                            modifier = Modifier.size(22.dp)
                         )
                     } else {
                         Icon(

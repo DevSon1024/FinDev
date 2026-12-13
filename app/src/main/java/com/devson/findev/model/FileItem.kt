@@ -66,6 +66,7 @@ enum class SortOrder(val label: String) {
 
 data class IndexerState(
     val isIndexing: Boolean = false,
+    val indexedCount: Int = 0,
     val fileCount: Int = 0,
     val includeHidden: Boolean = false,
     val indexedDirs: List<String> = listOf("/storage/emulated/0"),
