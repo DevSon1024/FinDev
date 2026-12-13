@@ -1,29 +1,54 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- Foreground: blue magnifier + yellow lightning bolt, centered in 108x108dp safe zone -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
-    android:viewportWidth="108"
-    android:viewportHeight="108">
-
-    <!-- Magnifier circle (blue, stroke only) -->
+    android:viewportWidth="1024"
+    android:viewportHeight="1024">
+  <group
+      android:scaleX="0.68"
+      android:scaleY="0.68"
+      android:translateX="164"
+      android:translateY="164">
     <path
-        android:strokeColor="#3b82f6"
-        android:strokeWidth="7"
-        android:fillColor="@android:color/transparent"
-        android:pathData="M46,46 m-24,0 a24,24 0 1,0 48,0 a24,24 0 1,0 -48,0" />
-
-    <!-- Magnifier handle -->
+        android:pathData="M450,442m-246,0a246,246 0,1 1,492 0a246,246 0,1 1,-492 0"
+        android:strokeLineJoin="round"
+        android:strokeWidth="38"
+        android:fillColor="#00000000"
+        android:strokeColor="#171717"
+        android:strokeLineCap="round" />
     <path
-        android:strokeColor="#3b82f6"
-        android:strokeWidth="7"
-        android:strokeLineCap="round"
-        android:fillColor="@android:color/transparent"
-        android:pathData="M63,63 L78,78" />
-
-    <!-- Lightning bolt (yellow-orange gradient approximated as solid #facc15) -->
+        android:pathData="M626,618L812,804"
+        android:strokeLineJoin="round"
+        android:strokeWidth="38"
+        android:fillColor="#00000000"
+        android:strokeColor="#171717"
+        android:strokeLineCap="round" />
     <path
-        android:fillColor="#facc15"
-        android:pathData="M50,24 L40,48 L47,48 L44,64 L56,42 L49,42 Z" />
-
+        android:pathData="M367,342L415,342A17,17 0,0 1,432 359L432,407A17,17 0,0 1,415 424L367,424A17,17 0,0 1,350 407L350,359A17,17 0,0 1,367 342z"
+        android:strokeLineJoin="round"
+        android:strokeWidth="28"
+        android:fillColor="#00000000"
+        android:strokeColor="#171717"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M485,342L533,342A17,17 0,0 1,550 359L550,407A17,17 0,0 1,533 424L485,424A17,17 0,0 1,468 407L468,359A17,17 0,0 1,485 342z"
+        android:strokeLineJoin="round"
+        android:strokeWidth="28"
+        android:fillColor="#00000000"
+        android:strokeColor="#171717"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M367,460L415,460A17,17 0,0 1,432 477L432,525A17,17 0,0 1,415 542L367,542A17,17 0,0 1,350 525L350,477A17,17 0,0 1,367 460z"
+        android:strokeLineJoin="round"
+        android:strokeWidth="28"
+        android:fillColor="#00000000"
+        android:strokeColor="#171717"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M485,460L533,460A17,17 0,0 1,550 477L550,525A17,17 0,0 1,533 542L485,542A17,17 0,0 1,468 525L468,477A17,17 0,0 1,485 460z"
+        android:strokeLineJoin="round"
+        android:strokeWidth="28"
+        android:fillColor="#00000000"
+        android:strokeColor="#171717"
+        android:strokeLineCap="round" />
+  </group>
 </vector>
