@@ -10,6 +10,7 @@ import com.devson.findev.FileIndexer
 import com.devson.findev.FileIndexerNative
 import com.devson.findev.FileWatcher
 import com.devson.findev.PreviewHelper
+import com.devson.findev.model.ExtensionStat
 import com.devson.findev.model.FileCategory
 import com.devson.findev.model.FileItem
 import com.devson.findev.model.FilePreview
@@ -41,6 +42,9 @@ class FileRepository(private val context: Context) {
         )
     )
     val indexerState: StateFlow<IndexerState> = _indexerState.asStateFlow()
+
+    private val _extensionStats = MutableStateFlow<List<ExtensionStat>>(emptyList())
+    val extensionStats: StateFlow<List<ExtensionStat>> = _extensionStats.asStateFlow()
 
     var savedSortOrder: SortOrder
         get() = SortOrder.entries.firstOrNull {
@@ -108,7 +112,9 @@ class FileRepository(private val context: Context) {
             }
         }.onSuccess {
             val count = FileIndexerNative.getFileCount()
+            val stats = loadExtensionStatsInternal()
             startWatching()
+            _extensionStats.value = stats
             _indexerState.update {
                 it.copy(
                     isIndexing = false,
@@ -133,32 +139,118 @@ class FileRepository(private val context: Context) {
         mode: SearchMode,
         searchInPath: Boolean,
         category: FileCategory,
+        selectedExtensions: Set<String> = emptySet(),
         maxResults: Int = 200
     ): List<FileItem> = withContext(Dispatchers.IO) {
-        if (query.isBlank()) return@withContext emptyList()
-        val json = indexer.search(
-            query = query.trim(),
+        val parsed = parseSearchQuery(query, selectedExtensions)
+        if (parsed.keywordQuery.isBlank() && parsed.extensions.isEmpty()) {
+            return@withContext emptyList()
+        }
+
+        var json = indexer.search(
+            query = parsed.keywordQuery,
             max = maxResults,
             type = mode.nativeType,
-            searchInPath = searchInPath
+            searchInPath = searchInPath,
+            extensions = parsed.extensions,
+            prefixExtensionMatch = false
         )
-        val array = json.optJSONArray("results") ?: return@withContext emptyList()
-        val items = buildList(array.length()) {
+        var items = parseSearchResults(json, category)
+
+        if (items.isEmpty() && parsed.allowPrefixFallback && parsed.extensions.size == 1) {
+            json = indexer.search(
+                query = parsed.keywordQuery,
+                max = maxResults,
+                type = mode.nativeType,
+                searchInPath = searchInPath,
+                extensions = parsed.extensions,
+                prefixExtensionMatch = true
+            )
+            items = parseSearchResults(json, category)
+        }
+        items
+    }
+
+    private fun parseSearchResults(json: org.json.JSONObject, category: FileCategory): List<FileItem> {
+        val array = json.optJSONArray("results") ?: return emptyList()
+        return buildList(array.length()) {
             for (i in 0 until array.length()) {
                 val obj = array.optJSONObject(i) ?: continue
+                val name = obj.optString("name")
+                val isDir = obj.optBoolean("isDirectory", false)
+                val ext = obj.optString("ext").ifEmpty {
+                    FileItem.extractExtension(name, isDir)
+                }
                 val item = FileItem(
-                    name = obj.optString("name"),
+                    name = name,
                     path = obj.optString("path"),
                     size = obj.optLong("size", 0L),
                     modified = obj.optLong("modified", 0L),
-                    isDirectory = obj.optBoolean("isDirectory", false)
+                    isDirectory = isDir,
+                    extension = ext
                 )
                 if (category == FileCategory.ALL || item.category == category) {
                     add(item)
                 }
             }
         }
-        items
+    }
+
+    private data class ParsedQuery(
+        val keywordQuery: String,
+        val extensions: List<String>,
+        val allowPrefixFallback: Boolean
+    )
+
+    private fun parseSearchQuery(rawQuery: String, pickerExtensions: Set<String>): ParsedQuery {
+        val tokens = rawQuery.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+        val inlineExts = linkedSetOf<String>()
+        val dotExts = linkedSetOf<String>()
+        val keywords = mutableListOf<String>()
+
+        for (token in tokens) {
+            val lower = token.lowercase()
+            when {
+                lower.startsWith("ext:") && lower.length > 4 -> {
+                    lower.substring(4)
+                        .split(',')
+                        .map { it.trim().removePrefix(".") }
+                        .filter { it.isNotEmpty() }
+                        .forEach { inlineExts.add(it) }
+                }
+                lower.startsWith(".") && lower.length > 1 && !lower.contains('/') -> {
+                    dotExts.add(lower.substring(1))
+                }
+                else -> keywords.add(token)
+            }
+        }
+
+        val combined = linkedSetOf<String>().apply {
+            addAll(inlineExts)
+            addAll(dotExts)
+            pickerExtensions.mapTo(this) { it.lowercase().removePrefix(".") }
+        }
+
+        return ParsedQuery(
+            keywordQuery = keywords.joinToString(" "),
+            extensions = combined.toList(),
+            allowPrefixFallback = dotExts.size == 1 && inlineExts.isEmpty() && pickerExtensions.isEmpty()
+        )
+    }
+
+    private fun loadExtensionStatsInternal(): List<ExtensionStat> {
+        val json = indexer.getExtensionCounts()
+        val array = json.optJSONArray("extensions") ?: return emptyList()
+        return buildList(array.length()) {
+            for (i in 0 until array.length()) {
+                val obj = array.optJSONObject(i) ?: continue
+                val ext = obj.optString("ext")
+                val count = obj.optInt("count", 0)
+                if (ext.isNotEmpty() && count > 0) {
+                    add(ExtensionStat(extension = ext, count = count))
+                }
+            }
+        }
     }
 
     suspend fun listDirectory(

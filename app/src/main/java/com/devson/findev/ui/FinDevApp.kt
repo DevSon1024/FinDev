@@ -71,6 +71,7 @@ fun FinDevApp(
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route ?: FinDevRoute.Search.route
     val indexerState by repository.indexerState.collectAsState()
+    val extensionStats by repository.extensionStats.collectAsState()
     val scope = rememberCoroutineScope()
 
     var selectedFile by remember { mutableStateOf<FileItem?>(null) }
@@ -79,16 +80,23 @@ fun FinDevApp(
     }
     var sortOrder by remember { mutableStateOf(repository.savedSortOrder) }
 
-    // Hoisted search state so query, filters, and results persist across file open/close and tab switches
     var searchQuery by remember { mutableStateOf("") }
     var searchMode by remember { mutableStateOf(repository.savedSearchMode) }
     var searchInPath by remember { mutableStateOf(repository.savedSearchInPath) }
     var selectedCategory by remember { mutableStateOf(FileCategory.ALL) }
+    var selectedExtensions by remember { mutableStateOf<Set<String>>(emptySet()) }
     var searchResults by remember { mutableStateOf<List<FileItem>>(emptyList()) }
     var isSearching by remember { mutableStateOf(false) }
 
-    LaunchedEffect(searchQuery, searchMode, searchInPath, selectedCategory, indexerState.fileCount) {
-        if (searchQuery.isBlank()) {
+    LaunchedEffect(
+        searchQuery,
+        searchMode,
+        searchInPath,
+        selectedCategory,
+        selectedExtensions,
+        indexerState.fileCount
+    ) {
+        if (searchQuery.isBlank() && selectedExtensions.isEmpty()) {
             searchResults = emptyList()
             isSearching = false
             return@LaunchedEffect
@@ -99,7 +107,8 @@ fun FinDevApp(
             query = searchQuery,
             mode = searchMode,
             searchInPath = searchInPath,
-            category = selectedCategory
+            category = selectedCategory,
+            selectedExtensions = selectedExtensions
         )
         isSearching = false
     }
@@ -155,11 +164,13 @@ fun FinDevApp(
                 composable(FinDevRoute.Search.route) {
                     SearchScreen(
                         indexerState = indexerState,
+                        extensionStats = extensionStats,
                         hasStorageAccess = hasStorageAccess,
                         query = searchQuery,
                         searchMode = searchMode,
                         searchInPath = searchInPath,
                         selectedCategory = selectedCategory,
+                        selectedExtensions = selectedExtensions,
                         results = searchResults,
                         isSearching = isSearching,
                         onQueryChange = { searchQuery = it },
@@ -172,6 +183,7 @@ fun FinDevApp(
                             repository.savedSearchInPath = inPath
                         },
                         onCategoryChange = { selectedCategory = it },
+                        onExtensionsChange = { selectedExtensions = it },
                         onRequestStorageAccess = onRequestStorageAccess,
                         onRefreshIndex = {
                             scope.launch {

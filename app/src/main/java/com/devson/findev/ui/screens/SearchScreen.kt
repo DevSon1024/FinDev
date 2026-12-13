@@ -30,12 +30,16 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.devson.findev.model.ExtensionStat
 import com.devson.findev.model.FileCategory
 import com.devson.findev.model.FileItem
 import com.devson.findev.model.IndexerState
@@ -43,6 +47,7 @@ import com.devson.findev.model.SearchMode
 import com.devson.findev.ui.components.EmptyStateCard
 import com.devson.findev.ui.components.ExpressiveCategoryDock
 import com.devson.findev.ui.components.ExpressiveSearchModeBar
+import com.devson.findev.ui.components.ExtensionPickerBottomSheet
 import com.devson.findev.ui.components.FileListItem
 import com.devson.findev.ui.components.StoragePermissionBanner
 import com.devson.findev.ui.components.UnifiedPullToCenterIndicator
@@ -52,17 +57,20 @@ import java.text.NumberFormat
 @Composable
 fun SearchScreen(
     indexerState: IndexerState,
+    extensionStats: List<ExtensionStat>,
     hasStorageAccess: Boolean,
     query: String,
     searchMode: SearchMode,
     searchInPath: Boolean,
     selectedCategory: FileCategory,
+    selectedExtensions: Set<String>,
     results: List<FileItem>,
     isSearching: Boolean,
     onQueryChange: (String) -> Unit,
     onSearchModeChange: (SearchMode) -> Unit,
     onSearchInPathChange: (Boolean) -> Unit,
     onCategoryChange: (FileCategory) -> Unit,
+    onExtensionsChange: (Set<String>) -> Unit,
     onRequestStorageAccess: () -> Unit,
     onRefreshIndex: () -> Unit,
     onOpenFile: (FileItem) -> Unit,
@@ -70,6 +78,7 @@ fun SearchScreen(
 ) {
     val pullToRefreshState = rememberPullToRefreshState()
     val formattedTotal = NumberFormat.getInstance().format(indexerState.fileCount)
+    var showExtensionPicker by remember { mutableStateOf(false) }
     val contentAlpha by animateFloatAsState(
         targetValue = if (indexerState.isIndexing) 0f else 1f,
         label = "searchContentAlpha"
@@ -125,8 +134,11 @@ fun SearchScreen(
         ExpressiveSearchModeBar(
             searchMode = searchMode,
             searchInPath = searchInPath,
+            selectedExtensions = selectedExtensions,
             onSearchModeChange = onSearchModeChange,
-            onSearchInPathChange = onSearchInPathChange
+            onSearchInPathChange = onSearchInPathChange,
+            onOpenExtensionPicker = { showExtensionPicker = true },
+            onClearExtensions = { onExtensionsChange(emptySet()) }
         )
 
         Spacer(modifier = Modifier.height(10.dp))
@@ -166,7 +178,7 @@ fun SearchScreen(
                         .graphicsLayer { alpha = contentAlpha }
                 ) {
                     when {
-                        query.isBlank() -> {
+                        query.isBlank() && selectedExtensions.isEmpty() -> {
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
@@ -228,5 +240,14 @@ fun SearchScreen(
                 }
             }
         }
+    }
+
+    if (showExtensionPicker) {
+        ExtensionPickerBottomSheet(
+            extensionStats = extensionStats,
+            selectedExtensions = selectedExtensions,
+            onDismiss = { showExtensionPicker = false },
+            onApply = { onExtensionsChange(it) }
+        )
     }
 }

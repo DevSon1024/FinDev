@@ -8,48 +8,68 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.AudioFile
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.FolderZip
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Route
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.VideoFile
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ContainedLoadingIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -65,6 +85,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.devson.findev.model.ExtensionStat
 import com.devson.findev.model.FileCategory
 import com.devson.findev.model.FileItem
 import com.devson.findev.model.SearchMode
@@ -126,20 +147,7 @@ fun FileListItem(
         ListItem(
             colors = ListItemDefaults.colors(containerColor = Color.Transparent),
             leadingContent = {
-                Surface(
-                    shape = MaterialTheme.shapes.small,
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    modifier = Modifier.size(44.dp)
-                ) {
-                    Icon(
-                        imageVector = fileCategoryIcon(item.category),
-                        contentDescription = null,
-                        tint = fileCategoryTint(item.category),
-                        modifier = Modifier
-                            .padding(10.dp)
-                            .size(24.dp)
-                    )
-                }
+                FileTypeIcon(file = item)
             },
             headlineContent = {
                 Text(
@@ -250,13 +258,16 @@ fun UnifiedPullToCenterIndicator(
 fun ExpressiveSearchModeBar(
     searchMode: SearchMode,
     searchInPath: Boolean,
+    selectedExtensions: Set<String>,
     onSearchModeChange: (SearchMode) -> Unit,
     onSearchInPathChange: (Boolean) -> Unit,
+    onOpenExtensionPicker: () -> Unit,
+    onClearExtensions: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Row(
         modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         SingleChoiceSegmentedButtonRow(
@@ -313,15 +324,15 @@ fun ExpressiveSearchModeBar(
                 .clickable(role = Role.Switch) { onSearchInPathChange(!searchInPath) }
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
                     imageVector = Icons.Filled.Route,
                     contentDescription = null,
                     tint = pathContent,
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(17.dp)
                 )
                 Text(
                     text = "Path",
@@ -330,6 +341,255 @@ fun ExpressiveSearchModeBar(
                     color = pathContent
                 )
             }
+        }
+
+        val hasExtFilter = selectedExtensions.isNotEmpty()
+        val extBg by animateColorAsState(
+            targetValue = if (hasExtFilter) {
+                MaterialTheme.colorScheme.secondaryContainer
+            } else {
+                MaterialTheme.colorScheme.surfaceContainerHigh
+            },
+            animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+            label = "extPillBg"
+        )
+        val extContent by animateColorAsState(
+            targetValue = if (hasExtFilter) {
+                MaterialTheme.colorScheme.onSecondaryContainer
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            },
+            animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+            label = "extPillContent"
+        )
+        val extLabel = when (selectedExtensions.size) {
+            0 -> ".ext"
+            1 -> ".${selectedExtensions.first()}"
+            else -> "${selectedExtensions.size} ext"
+        }
+
+        Surface(
+            color = extBg,
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier
+                .defaultMinSize(minHeight = 40.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .semantics {
+                    selected = hasExtFilter
+                    contentDescription = "Filter by file extension"
+                }
+                .clickable(role = Role.Button, onClick = onOpenExtensionPicker)
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Extension,
+                    contentDescription = null,
+                    tint = extContent,
+                    modifier = Modifier.size(16.dp)
+                )
+                Text(
+                    text = extLabel,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = if (hasExtFilter) FontWeight.SemiBold else FontWeight.Medium,
+                    color = extContent,
+                    maxLines = 1
+                )
+                if (hasExtFilter) {
+                    Icon(
+                        imageVector = Icons.Filled.Close,
+                        contentDescription = "Clear extension filter",
+                        tint = extContent,
+                        modifier = Modifier
+                            .size(16.dp)
+                            .clickable(role = Role.Button, onClick = onClearExtensions)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun ExtensionPickerBottomSheet(
+    extensionStats: List<ExtensionStat>,
+    selectedExtensions: Set<String>,
+    onDismiss: () -> Unit,
+    onApply: (Set<String>) -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var filterQuery by remember { mutableStateOf("") }
+    var draftSelection by remember(selectedExtensions) { mutableStateOf(selectedExtensions) }
+    val isDark = isSystemInDarkTheme()
+
+    val filteredStats = remember(extensionStats, filterQuery) {
+        val q = filterQuery.trim().lowercase().removePrefix(".")
+        if (q.isEmpty()) extensionStats
+        else extensionStats.filter { it.extension.contains(q) }
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                text = "Filter by Extension",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.semantics { heading() }
+            )
+
+            OutlinedTextField(
+                value = filterQuery,
+                onValueChange = { filterQuery = it },
+                placeholder = { Text("Search extensions (e.g. mk, pdf, kt)...") },
+                leadingIcon = {
+                    Icon(Icons.Default.Search, contentDescription = null)
+                },
+                trailingIcon = {
+                    if (filterQuery.isNotEmpty()) {
+                        IconButtonFilterClear { filterQuery = "" }
+                    }
+                },
+                singleLine = true,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            if (filteredStats.isEmpty()) {
+                Text(
+                    text = if (extensionStats.isEmpty()) {
+                        "No indexed extensions yet. Pull down to scan device storage first."
+                    } else {
+                        "No extensions match \"$filterQuery\""
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(vertical = 16.dp)
+                )
+            } else {
+                FlowRow(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 320.dp)
+                        .verticalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    filteredStats.forEach { stat ->
+                        val isSelected = stat.extension in draftSelection
+                        val spec = getFileIconSpec(stat.extension, isDirectory = false)
+                        val dotColor = if (isDark) spec.darkFg else spec.lightFg
+                        val chipBg by animateColorAsState(
+                            targetValue = if (isSelected) {
+                                MaterialTheme.colorScheme.secondaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainerHigh
+                            },
+                            label = "extChipBg"
+                        )
+                        val chipFg by animateColorAsState(
+                            targetValue = if (isSelected) {
+                                MaterialTheme.colorScheme.onSecondaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            },
+                            label = "extChipFg"
+                        )
+
+                        Surface(
+                            color = chipBg,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(14.dp))
+                                .semantics { this.selected = isSelected }
+                                .clickable(role = Role.Checkbox) {
+                                    draftSelection = if (isSelected) {
+                                        draftSelection - stat.extension
+                                    } else {
+                                        draftSelection + stat.extension
+                                    }
+                                }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(8.dp)
+                                        .background(dotColor, CircleShape)
+                                )
+                                Text(
+                                    text = ".${stat.extension} · ${NumberFormat.getInstance().format(stat.count)}",
+                                    style = MaterialTheme.typography.labelLarge.copy(
+                                        fontFeatureSettings = "tnum"
+                                    ),
+                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                    color = chipFg
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TextButton(
+                    onClick = { draftSelection = emptySet() },
+                    enabled = draftSelection.isNotEmpty()
+                ) {
+                    Text("Clear")
+                }
+                Button(
+                    onClick = {
+                        onApply(draftSelection)
+                        onDismiss()
+                    }
+                ) {
+                    Text(
+                        if (draftSelection.isEmpty()) "Apply"
+                        else "Apply (${draftSelection.size})"
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun IconButtonFilterClear(onClick: () -> Unit) {
+    Surface(
+        color = Color.Transparent,
+        shape = CircleShape,
+        modifier = Modifier
+            .size(32.dp)
+            .clip(CircleShape)
+            .clickable(role = Role.Button, onClick = onClick)
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                imageVector = Icons.Default.Close,
+                contentDescription = "Clear extension filter",
+                modifier = Modifier.size(18.dp)
+            )
         }
     }
 }

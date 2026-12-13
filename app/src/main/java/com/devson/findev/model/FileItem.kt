@@ -1,6 +1,7 @@
 package com.devson.findev.model
 
 import android.graphics.Bitmap
+import androidx.compose.runtime.Immutable
 
 enum class FileCategory(val label: String) {
     ALL("All"),
@@ -14,19 +15,20 @@ enum class FileCategory(val label: String) {
     OTHER("Other");
 
     companion object {
-        private val docExts = setOf("pdf", "txt", "md", "doc", "docx", "ppt", "pptx", "xls", "xlsx", "csv", "tsv", "rtf")
-        private val imageExts = setOf("png", "jpg", "jpeg", "gif", "webp", "bmp", "heic", "svg")
+        private val docExts = setOf("pdf", "txt", "md", "doc", "docx", "odt", "ppt", "pptx", "xls", "xlsx", "csv", "tsv", "rtf")
+        private val imageExts = setOf("png", "jpg", "jpeg", "gif", "webp", "bmp", "heic", "svg", "ico")
         private val audioExts = setOf("mp3", "wav", "ogg", "flac", "aac", "m4a", "mid", "midi", "opus")
-        private val videoExts = setOf("mp4", "webm", "mkv", "avi", "mov", "3gp")
+        private val videoExts = setOf("mp4", "webm", "mkv", "avi", "mov", "flv", "3gp", "ts", "m4v")
         private val codeExts = setOf(
-            "kt", "java", "py", "js", "ts", "tsx", "jsx", "json", "xml", "html", "css",
-            "yaml", "yml", "sh", "bat", "sql", "rs", "go", "rb", "php", "swift", "c", "cpp", "h"
+            "kt", "kts", "java", "py", "js", "ts", "tsx", "jsx", "json", "xml", "html", "css",
+            "yaml", "yml", "toml", "gradle", "sh", "bat", "sql", "rs", "go", "rb", "php",
+            "swift", "dart", "c", "cpp", "h", "hpp"
         )
-        private val archiveExts = setOf("zip", "rar", "7z", "tar", "gz", "bz2", "xz", "apk")
+        private val archiveExts = setOf("zip", "rar", "7z", "tar", "gz", "bz2", "xz", "iso", "apk", "aab", "xapk")
 
         fun from(extension: String, isDirectory: Boolean): FileCategory {
             if (isDirectory) return FOLDER
-            return when (extension.lowercase()) {
+            return when (extension) {
                 in docExts -> DOCUMENT
                 in imageExts -> IMAGE
                 in audioExts -> AUDIO
@@ -39,18 +41,31 @@ enum class FileCategory(val label: String) {
     }
 }
 
+@Immutable
+data class ExtensionStat(
+    val extension: String,
+    val count: Int
+)
+
+@Immutable
 data class FileItem(
     val name: String,
     val path: String,
     val size: Long,
     val modified: Long,
-    val isDirectory: Boolean
+    val isDirectory: Boolean,
+    val extension: String = extractExtension(name, isDirectory)
 ) {
-    val extension: String
-        get() = if (isDirectory) "" else name.substringAfterLast('.', "").lowercase()
+    val category: FileCategory = FileCategory.from(extension, isDirectory)
 
-    val category: FileCategory
-        get() = FileCategory.from(extension, isDirectory)
+    companion object {
+        fun extractExtension(name: String, isDirectory: Boolean): String {
+            if (isDirectory) return ""
+            val dotIndex = name.lastIndexOf('.')
+            if (dotIndex <= 0 || dotIndex == name.length - 1) return ""
+            return name.substring(dotIndex + 1).lowercase()
+        }
+    }
 }
 
 enum class SearchMode(val label: String, val nativeType: String) {
@@ -64,6 +79,7 @@ enum class SortOrder(val label: String) {
     SIZE("Size")
 }
 
+@Immutable
 data class IndexerState(
     val isIndexing: Boolean = false,
     val indexedCount: Int = 0,

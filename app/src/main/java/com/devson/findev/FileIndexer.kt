@@ -29,10 +29,30 @@ class FileIndexer {
         status = "idle"
     }
 
-    fun search(query: String, max: Int, type: String, searchInPath: Boolean = false): JSONObject {
-        if (query.isBlank()) return JSONObject().put("results", org.json.JSONArray())
-        val json = FileIndexerNative.search(query, max, type, searchInPath)
+    fun search(
+        query: String,
+        max: Int,
+        type: String,
+        searchInPath: Boolean = false,
+        extensions: List<String> = emptyList(),
+        prefixExtensionMatch: Boolean = false
+    ): JSONObject {
+        if (query.isBlank() && extensions.isEmpty()) {
+            return JSONObject().put("results", org.json.JSONArray())
+        }
+        val json = FileIndexerNative.search(
+            query = query,
+            maxResults = max,
+            type = type,
+            searchInPath = searchInPath,
+            extensions = extensions.toTypedArray(),
+            prefixExtensionMatch = prefixExtensionMatch
+        )
         return JSONObject(json)
+    }
+
+    fun getExtensionCounts(): JSONObject {
+        return JSONObject(FileIndexerNative.getExtensionCounts())
     }
 
     fun getStatus(): JSONObject = JSONObject().apply {

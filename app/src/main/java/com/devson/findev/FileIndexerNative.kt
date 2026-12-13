@@ -17,5 +17,13 @@ object FileIndexerNative {
     )
 
     external fun getFileCount(): Int
-    external fun search(query: String, maxResults: Int, type: String, searchInPath: Boolean): String
+    external fun getExtensionCounts(): String
+    external fun search(
+        query: String,
+        maxResults: Int,
+        type: String,
+        searchInPath: Boolean,
+        extensions: Array<String> = emptyArray(),
+        prefixExtensionMatch: Boolean = false
+    ): String
 }

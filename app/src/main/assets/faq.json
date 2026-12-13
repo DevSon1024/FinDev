@@ -68,6 +68,24 @@
           "body": "For specialized binary formats or when you want to edit externally, you can hand off any file via the system Open Externally or Share action."
         }
       ]
+    },
+    {
+      "index": 5,
+      "question": "How do I search for files by extension?",
+      "points": [
+        {
+          "title": "Dot Shorthand (.ext)",
+          "body": "Type a leading dot followed by an extension—such as .pdf, .apk, or .mp4—to list all files with that extension. While typing a partial extension like .mk, FinDev also matches extensions starting with those letters."
+        },
+        {
+          "title": "Combined ext: Operator",
+          "body": "Use ext:pdf or comma-separated ext:kt,java,xml together with keywords (for example, MainActivity ext:kt or invoice ext:pdf) to filter by extension first and then match keywords."
+        },
+        {
+          "title": "One-Tap Extension Picker (.ext)",
+          "body": "Tap the .ext button next to the Path toggle on the Search screen to open the Filter by Extension sheet, showing all indexed extensions with live file counts."
+        }
+      ]
     }
   ]
 }
