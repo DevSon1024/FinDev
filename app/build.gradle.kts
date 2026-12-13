@@ -68,8 +68,6 @@ dependencies {
     implementation(libs.androidx.navigation.compose)
     debugImplementation(libs.androidx.compose.ui.tooling)
 
-    implementation(libs.androidx.security.crypto)
-    implementation(libs.nanohttpd)
     implementation(libs.org.json)
     implementation(libs.juniversalchardet)
 }

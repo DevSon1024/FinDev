@@ -1,140 +1,87 @@
-# FileHub Android
+# FinDev (`com.devson.findev`)
 
-An Android file manager and search app that provides instant file search and preview via a built-in local web server. Access your Android device's files from any browser on the same network.
+A native Android file search, browser, and viewer application built with **Kotlin**, **Jetpack Compose**, **Material 3 Expressive**, and a **C++ NDK file indexer**.
 
 ## Features
 
-- **Instant file search** — String, Fuzzy, and Regex search modes
-- **Native C++ indexer** — NDK-powered file indexing for high performance (arm64-v8a, x86_64)
-- **File preview** — PDF, images, video, audio, Office documents, Markdown, code
-- **LAN access** — Browse and search files from any device on the same Wi-Fi network
-- **Basic Auth** — Optional username/password protection for LAN access
-- **Background media playback** — Continue playing audio/video when the app is in the background
-- **FileObserver** — Automatic index refresh when files change (configurable)
-- **QR code** — Scan to open on another device instantly
-- **Dark/Light theme**
+- **Native C++ File Indexer** — Fast device storage indexing (`dirent` + `stat` in `file_indexer.cpp`) for `arm64-v8a` and `x86_64`
+- **Instant Search** — Switch between **Tokens** and **Fuzzy** matching, toggle **Match Path**, filter by file category, and include/exclude **Hidden** dotfiles (`.`) with persistent state
+- **Native File Browser** — Browse `/storage/emulated/0` with quick-access storage shortcuts, sorting (Name, Modified, Size), and persistent hidden-file visibility
+- **Built-In In-App Viewer** (no external media player dependencies):
+  - **Video**: Android `VideoView` + `MediaController`
+  - **Audio**: `MediaPlayer` with live seekbar
+  - **PDF**: Page-by-page `PdfRenderer` with pinch-to-zoom
+  - **Images**: Pinch-to-zoom and pan image viewer
+  - **Text / Code / Office**: UTF-8 / charset-detected text, code, `.docx`, and `.pptx` extraction
+  - **In-App Browser Mode**: Built-in `WebView` viewer for `.html`, `.svg`, and any file fallback, plus `FileProvider` open/share actions
+- **Live File Watching** — `FileObserver` + `ContentObserver` automatically refresh the index when files change
+- **Material 3 Expressive UI** — Dynamic color (Android 12+), `MotionScheme.expressive()`, edge-to-edge layout, and accessible semantics
 
 ## Requirements
 
-- Android 8.0+ (API 26+)
-- Android NDK (for building from source)
+- **Android**: 8.0+ (API 26+), Target SDK 35
+- **Build Tools**: JDK 17+ (tested on JDK 23), Gradle 9.6.0, Android NDK & CMake
 
-## Installation
+## Build from Source
 
-### From Release APK
-
-Download the latest APK from [Releases](https://github.com/filehub1/android/releases) and install it.
-
-### Build from Source
-
-**Prerequisites:**
-- Android Studio (latest)
-- Android NDK installed via SDK Manager
-- JDK 17+
-
-**Steps:**
-
-1. Clone the repository:
+1. Clone the repository and open it in Android Studio (or build from CLI):
    ```bash
-   git clone https://github.com/filehub1/android.git
-   cd filehub
+   ./gradlew assembleDebug
    ```
-
-2. Build the web frontend:
+2. Build a release APK:
    ```bash
-   cd server
-   npm install
-   npm run build
+   ./gradlew assembleRelease
    ```
-
-3. Copy frontend assets to Android:
-   ```bash
-   # Windows
-   powershell -File scratch/copy-frontend.ps1
-
-   # Or manually copy server/dist/renderer/ to android/app/src/main/assets/web/
-   ```
-
-4. Open `android/` in Android Studio and run on device or emulator.
-
-**Build release APK:**
-```bash
-cd android
-./gradlew assembleRelease
-# APK: android/app/build/outputs/apk/release/app-release.apk
-```
+   Output: `app/build/outputs/apk/release/app-release.apk`
 
 ## Permissions
 
 | Permission | Purpose |
-|-----------|---------|
-| `MANAGE_EXTERNAL_STORAGE` | Read all files for indexing (Android 11+) |
-| `READ_EXTERNAL_STORAGE` | Read files (Android 10 and below) |
-| `INTERNET` | Local HTTP server for web UI |
+|---|---|
+| `MANAGE_EXTERNAL_STORAGE` | Index and open all files on Android 11+ |
+| `READ_EXTERNAL_STORAGE` | Index and open files on Android 10 and below |
 
-On first launch, the app will request storage permission. On Android 11+, you will be redirected to the system settings to grant "All files access".
+## Project Structure
 
-## Usage
-
-1. Launch the app — it starts a local web server automatically
-2. Grant storage permission when prompted
-3. The app begins indexing your files in the background
-4. Open the web UI in the in-app browser, or access it from another device via the LAN URL shown in the app
-
-### Search
-
-- Type in the search box for instant results
-- Switch search mode with the toggle button: **String** / **Fuzzy** / **Regex**
-- Enable "Search in path" to match against full file paths
-
-### LAN Access
-
-1. Go to **Settings** in the app
-2. Enable **LAN Access**
-3. Optionally set a username and password
-4. Scan the QR code or enter the URL on another device
-
-### Settings
-
-| Setting | Default | Description |
-|---------|---------|-------------|
-| Indexed Directories | `/storage/emulated/0` | Directories to index |
-| Exclude Patterns | — | File/directory patterns to skip |
-| Theme | Dark | UI theme |
-| LAN Access | Off | Allow access from other devices |
-| LAN Username | — | Basic auth username |
-| LAN Password | — | Basic auth password |
-| Background Media Playback | On | Keep media playing when app is in background |
-| File Observer | On | Auto-refresh index when files change |
-| XLSX Max Size (MB) | 50 | Maximum file size for Excel preview |
-
-## Architecture
-
-```
-android/app/src/main/
-├── cpp/
-│   ├── CMakeLists.txt          # NDK build config
-│   └── file_indexer.cpp        # C++ file indexer (dirent + stat)
-└── java/com/exiahuang/filehub/
-    ├── MainActivity.kt         # WebView host
-    ├── FileApiServer.kt        # NanoHTTPD-based REST API server
-    ├── FileIndexer.kt          # Kotlin wrapper for native indexer
-    ├── FileIndexerNative.kt    # JNI bridge
-    ├── FileWatcher.kt          # FileObserver + ContentObserver
-    └── PreviewHelper.kt        # File preview logic
+```text
+FinDev/
+├── gradle/
+│   ├── libs.versions.toml              # Centralized dependency & plugin catalog
+│   └── wrapper/gradle-wrapper.properties # Gradle 9.6.0 wrapper
+├── build.gradle.kts
+├── settings.gradle.kts
+└── app/
+    ├── build.gradle.kts
+    └── src/main/
+        ├── AndroidManifest.xml
+        ├── cpp/
+        │   ├── CMakeLists.txt          # NDK CMake build configuration
+        │   └── file_indexer.cpp        # Native C++ file indexer & search
+        └── java/com/devson/findev/
+            ├── MainActivity.kt         # Edge-to-edge ComponentActivity & permissions
+            ├── FileIndexerNative.kt    # JNI bridge to libfilehub.so
+            ├── FileIndexer.kt          # Kotlin wrapper for native indexer
+            ├── FileWatcher.kt          # FileObserver + ContentObserver
+            ├── PreviewHelper.kt        # Text, charset & OOXML extraction
+            ├── data/
+            │   └── FileRepository.kt   # Coroutine repository & SharedPreferences
+            ├── model/
+            │   └── FileItem.kt         # Domain models, categories & preview states
+            ├── util/
+            │   └── FileUtils.kt        # Formatting, MIME lookup & FileProvider intents
+            └── ui/
+                ├── FinDevApp.kt        # NavigationBar, NavHost & viewer overlay
+                ├── theme/
+                │   └── Theme.kt        # MaterialExpressiveTheme
+                ├── components/
+                │   └── FileComponents.kt
+                └── screens/
+                    ├── SearchScreen.kt
+                    ├── BrowseScreen.kt
+                    ├── FileViewerScreen.kt
+                    └── IndexerStatusScreen.kt
 ```
 
 ## License
 
 MIT
-
-## Downloads
-
-[![Release](https://img.shields.io/github/v/release/filehub1/android?include_prereleases&label=release)](https://github.com/filehub1/android/releases/latest)
-[![Downloads](https://img.shields.io/github/downloads/filehub1/android/total)](https://github.com/filehub1/android/releases/latest)
-
-## QR Code
-
-Scan to download:
-
-![QR Code](android-qr.png)
