@@ -82,6 +82,11 @@ FinDev/
                     └── IndexerStatusScreen.kt
 ```
 
+## Credits & Acknowledgements
+
+- **Original Concept & C++ Indexer**: FinDev's native C++ file indexing engine (`file_indexer.cpp`), JNI bridge architecture, `FileWatcher`, and `PreviewHelper` foundation are based on the original **[FileHub Android](https://github.com/filehub1/android)** project (`com.exiahuang.filehub`) by **exiahuang**.
+- **FinDev Evolution**: Redesigned as a standalone native Kotlin, Jetpack Compose, and Material 3 Expressive Android application (`com.devson.findev`) with in-app file viewing, hidden-file indexing, and persistent state.
+
 ## License
 
 [MIT](LICENSE)
