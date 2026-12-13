@@ -41,11 +41,14 @@ import com.devson.findev.data.FileRepository
 import com.devson.findev.model.FileCategory
 import com.devson.findev.model.FileItem
 import com.devson.findev.ui.screens.BrowseScreen
+import com.devson.findev.ui.screens.FaqScreen
 import com.devson.findev.ui.screens.FileViewerScreen
 import com.devson.findev.ui.screens.IndexerStatusScreen
 import com.devson.findev.ui.screens.SearchScreen
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+
+private const val ROUTE_FAQ = "faq"
 
 enum class FinDevRoute(
     val route: String,
@@ -104,36 +107,38 @@ fun FinDevApp(
     Box(modifier = Modifier.fillMaxSize()) {
         Scaffold(
             bottomBar = {
-                NavigationBar(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                    tonalElevation = 3.dp
-                ) {
-                    FinDevRoute.entries.forEach { destination ->
-                        val selected = currentRoute == destination.route
-                        NavigationBarItem(
-                            selected = selected,
-                            onClick = {
-                                navController.navigate(destination.route) {
-                                    popUpTo(navController.graph.findStartDestination().id) {
-                                        saveState = true
+                if (currentRoute != ROUTE_FAQ) {
+                    NavigationBar(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                        tonalElevation = 3.dp
+                    ) {
+                        FinDevRoute.entries.forEach { destination ->
+                            val selected = currentRoute == destination.route
+                            NavigationBarItem(
+                                selected = selected,
+                                onClick = {
+                                    navController.navigate(destination.route) {
+                                        popUpTo(navController.graph.findStartDestination().id) {
+                                            saveState = true
+                                        }
+                                        launchSingleTop = true
+                                        restoreState = true
                                     }
-                                    launchSingleTop = true
-                                    restoreState = true
+                                },
+                                icon = {
+                                    Icon(
+                                        imageVector = if (selected) destination.selectedIcon else destination.unselectedIcon,
+                                        contentDescription = destination.label
+                                    )
+                                },
+                                label = {
+                                    Text(
+                                        text = destination.label,
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                                    )
                                 }
-                            },
-                            icon = {
-                                Icon(
-                                    imageVector = if (selected) destination.selectedIcon else destination.unselectedIcon,
-                                    contentDescription = destination.label
-                                )
-                            },
-                            label = {
-                                Text(
-                                    text = destination.label,
-                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
-                                )
-                            }
-                        )
+                            )
+                        }
                     }
                 }
             }
@@ -220,7 +225,17 @@ fun FinDevApp(
                             scope.launch {
                                 repository.rebuildIndex()
                             }
+                        },
+                        onOpenFaq = {
+                            navController.navigate(ROUTE_FAQ) {
+                                launchSingleTop = true
+                            }
                         }
+                    )
+                }
+                composable(ROUTE_FAQ) {
+                    FaqScreen(
+                        onNavigateBack = { navController.popBackStack() }
                     )
                 }
             }

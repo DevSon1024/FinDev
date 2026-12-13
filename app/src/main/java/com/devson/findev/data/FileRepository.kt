@@ -108,6 +108,7 @@ class FileRepository(private val context: Context) {
             }
         }.onSuccess {
             val count = FileIndexerNative.getFileCount()
+            startWatching()
             _indexerState.update {
                 it.copy(
                     isIndexing = false,

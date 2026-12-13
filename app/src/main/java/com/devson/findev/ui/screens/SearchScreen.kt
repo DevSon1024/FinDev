@@ -1,7 +1,9 @@
 package com.devson.findev.ui.screens
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
@@ -17,7 +19,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -26,11 +27,12 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -40,14 +42,13 @@ import com.devson.findev.model.IndexerState
 import com.devson.findev.model.SearchMode
 import com.devson.findev.ui.components.EmptyStateCard
 import com.devson.findev.ui.components.ExpressiveCategoryDock
-import com.devson.findev.ui.components.ExpressiveIndexingOverlay
-import com.devson.findev.ui.components.ExpressiveRefreshingBanner
 import com.devson.findev.ui.components.ExpressiveSearchModeBar
 import com.devson.findev.ui.components.FileListItem
 import com.devson.findev.ui.components.StoragePermissionBanner
+import com.devson.findev.ui.components.UnifiedPullToCenterIndicator
 import java.text.NumberFormat
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SearchScreen(
     indexerState: IndexerState,
@@ -69,6 +70,10 @@ fun SearchScreen(
 ) {
     val pullToRefreshState = rememberPullToRefreshState()
     val formattedTotal = NumberFormat.getInstance().format(indexerState.fileCount)
+    val contentAlpha by animateFloatAsState(
+        targetValue = if (indexerState.isIndexing) 0f else 1f,
+        label = "searchContentAlpha"
+    )
 
     Column(
         modifier = Modifier
@@ -87,8 +92,11 @@ fun SearchScreen(
             onValueChange = onQueryChange,
             placeholder = {
                 Text(
-                    if (indexerState.isIndexing) "Indexing files..."
-                    else "Search $formattedTotal indexed files..."
+                    when {
+                        indexerState.isIndexing -> "Indexing files..."
+                        indexerState.fileCount == 0 -> "Pull down to index device files..."
+                        else -> "Search $formattedTotal indexed files..."
+                    }
                 )
             },
             leadingIcon = {
@@ -135,84 +143,89 @@ fun SearchScreen(
 
         Spacer(modifier = Modifier.height(8.dp))
 
-        PullToRefreshBox(
-            isRefreshing = indexerState.isIndexing,
-            onRefresh = { if (hasStorageAccess) onRefreshIndex() },
-            state = pullToRefreshState,
-            indicator = {
-                PullToRefreshDefaults.LoadingIndicator(
-                    state = pullToRefreshState,
-                    isRefreshing = indexerState.isIndexing,
-                    modifier = Modifier.align(Alignment.TopCenter)
-                )
-            },
-            modifier = Modifier.fillMaxSize()
-        ) {
-            when {
-                indexerState.isIndexing && results.isEmpty() -> {
-                    ExpressiveIndexingOverlay(indexedCount = indexerState.indexedCount)
-                }
-                query.isBlank() -> {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .verticalScroll(rememberScrollState()),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        EmptyStateCard(
-                            icon = Icons.Default.Search,
-                            title = "Instant Native File Search",
-                            subtitle = "Powered by C++ file_indexer ($formattedTotal items indexed). Pull down to refresh or type a query."
-                        )
-                    }
-                }
-                results.isEmpty() && !isSearching -> {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .verticalScroll(rememberScrollState()),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        EmptyStateCard(
-                            icon = Icons.Default.Search,
-                            title = "No matching files",
-                            subtitle = "Try switching between Tokens and Fuzzy search, or enable Path matching."
-                        )
-                    }
-                }
-                else -> {
-                    Column(modifier = Modifier.fillMaxSize()) {
-                        Text(
-                            text = "${results.size} results",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(vertical = 4.dp)
-                        )
-                        LazyColumn(
-                            modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(bottom = 16.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            items(results, key = { it.path }) { item ->
-                                FileListItem(
-                                    item = item,
-                                    showPath = true,
-                                    onClick = {
-                                        if (item.isDirectory) onOpenFolder(item.path)
-                                        else onOpenFile(item)
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val containerHeight = maxHeight
+            PullToRefreshBox(
+                isRefreshing = indexerState.isIndexing,
+                onRefresh = { if (hasStorageAccess) onRefreshIndex() },
+                state = pullToRefreshState,
+                indicator = {
+                    UnifiedPullToCenterIndicator(
+                        pullDistanceFraction = pullToRefreshState.distanceFraction,
+                        isIndexing = indexerState.isIndexing,
+                        indexedCount = indexerState.indexedCount,
+                        containerHeight = containerHeight,
+                        modifier = Modifier.align(Alignment.TopCenter)
+                    )
+                },
+                modifier = Modifier.fillMaxSize()
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer { alpha = contentAlpha }
+                ) {
+                    when {
+                        query.isBlank() -> {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .verticalScroll(rememberScrollState()),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                EmptyStateCard(
+                                    icon = Icons.Default.Search,
+                                    title = "Instant Native File Search",
+                                    subtitle = if (indexerState.fileCount == 0) {
+                                        "Pull down to scan device storage, or rebuild from the Indexer tab."
+                                    } else {
+                                        "Powered by C++ file_indexer ($formattedTotal items indexed). Pull down to refresh or type a query."
                                     }
                                 )
                             }
                         }
+                        results.isEmpty() && !isSearching -> {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .verticalScroll(rememberScrollState()),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                EmptyStateCard(
+                                    icon = Icons.Default.Search,
+                                    title = "No matching files",
+                                    subtitle = "Try switching between Tokens and Fuzzy search, or enable Path matching."
+                                )
+                            }
+                        }
+                        else -> {
+                            Column(modifier = Modifier.fillMaxSize()) {
+                                Text(
+                                    text = "${results.size} results",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(vertical = 4.dp)
+                                )
+                                LazyColumn(
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentPadding = PaddingValues(bottom = 16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    items(results, key = { it.path }) { item ->
+                                        FileListItem(
+                                            item = item,
+                                            showPath = true,
+                                            onClick = {
+                                                if (item.isDirectory) onOpenFolder(item.path)
+                                                else onOpenFile(item)
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
-            }
-
-            if (indexerState.isIndexing && results.isNotEmpty()) {
-                ExpressiveRefreshingBanner(
-                    indexedCount = indexerState.indexedCount,
-                    modifier = Modifier.align(Alignment.TopCenter)
-                )
             }
         }
     }

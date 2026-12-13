@@ -1,0 +1,73 @@
+{
+  "issueUrl": "https://github.com/DevSon1024/FinDev/issues",
+  "items": [
+    {
+      "index": 1,
+      "question": "Why does FinDev use a C++ native indexer instead of Android's MediaStore?",
+      "points": [
+        {
+          "title": "Complete File Coverage",
+          "body": "Android's MediaStore primarily tracks standard media (images, audio, video, downloads) and frequently skips or delays indexing developer files, source code (.kt, .cpp, .json, .xml), hidden dotfiles, logs, and nested project directories."
+        },
+        {
+          "title": "Raw Native Speed",
+          "body": "FinDev's C++ indexer (file_indexer.cpp via JNI) traverses the filesystem directly using low-level POSIX directory APIs (opendir, readdir, stat) with zero JVM object allocation overhead during traversal, indexing tens of thousands of files into memory in milliseconds."
+        },
+        {
+          "title": "Real-Time Accuracy",
+          "body": "Combined with FileWatcher, FinDev reflects newly created, renamed, or deleted files immediately without waiting for Android's background MediaScanner."
+        }
+      ]
+    },
+    {
+      "index": 2,
+      "question": "What does the \"Path\" option on the Search screen do?",
+      "points": [
+        {
+          "title": "Default (Off)",
+          "body": "FinDev searches only against the file or folder name (for example, searching config matches config.json or app_config.xml)."
+        },
+        {
+          "title": "Path Enabled (On)",
+          "body": "FinDev matches your query against the entire directory path as well as the filename (for example, searching android/src or whatsapp/media finds every file inside matching folder hierarchies, even if the filename itself doesn't contain those words)."
+        }
+      ]
+    },
+    {
+      "index": 3,
+      "question": "What is the difference between the \"Tokens\" and \"Fuzzy\" search options?",
+      "points": [
+        {
+          "title": "Tokens (Multi-Keyword Matching)",
+          "body": "Splits your query by spaces into independent words and matches files containing all of those tokens in any order. For example, typing invoice 2026 pdf matches 2026_March_Final_Invoice.pdf."
+        },
+        {
+          "title": "Fuzzy (Approximate / Subsequence Matching)",
+          "body": "Tolerates missing characters and partial abbreviations by matching characters in sequence even when they aren't adjacent. For example, typing fndv or indx still finds FinDev or FileIndexer.kt."
+        },
+        {
+          "title": "Tip",
+          "body": "Use Tokens when you know multiple keywords from a filename, and Fuzzy when typing fast abbreviations or unsure of exact spelling."
+        }
+      ]
+    },
+    {
+      "index": 4,
+      "question": "How does FinDev open images, code, videos, and other files inside the app?",
+      "points": [
+        {
+          "title": "Built-In In-App Viewer (FileViewerScreen & PreviewHelper)",
+          "body": "Instead of forcing you out to third-party apps every time you tap a file, FinDev inspects the file extension and renders it directly inside the app."
+        },
+        {
+          "title": "Native & Embedded Browser Renderers",
+          "body": "Text, source code, Markdown, JSON/XML, Office documents (.docx/.pptx), PDFs (PdfRenderer), zoomable images, audio (MediaPlayer), video (VideoView), and HTML/SVG via the embedded WebView browser mode all work offline inside FinDev."
+        },
+        {
+          "title": "External Fallback",
+          "body": "For specialized binary formats or when you want to edit externally, you can hand off any file via the system Open Externally or Share action."
+        }
+      ]
+    }
+  ]
+}

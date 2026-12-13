@@ -92,7 +92,7 @@ object PreviewHelper {
                 for ((slideIdx, entry) in entries.withIndex()) {
                     if (isPpt && slideIdx > 0) sb.append("\u0000SLIDE\u0000")
                     else if (isPpt) sb.append("\u0000SLIDE\u0000")
-                    // Stream-parse XML to extract text runs — avoids loading full XML into memory
+                    // Stream-parse XML to extract text runs - avoids loading full XML into memory
                     val parser = android.util.Xml.newPullParser()
                     parser.setInput(zip.getInputStream(entry).bufferedReader())
                     var inTextRun = false
@@ -150,7 +150,7 @@ object PreviewHelper {
         val sample = bytes.take(8192).toByteArray()
         if (isValidUtf8(sample)) return Charsets.UTF_8
 
-        // 3. juniversalchardet — supports GBK, Shift-JIS, EUC-JP, CP1252, etc.
+        // 3. juniversalchardet - supports GBK, Shift-JIS, EUC-JP, CP1252, etc.
         try {
             val detector = org.mozilla.universalchardet.UniversalDetector(null)
             detector.handleData(sample, 0, sample.size)

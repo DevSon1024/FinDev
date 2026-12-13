@@ -16,29 +16,25 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
-import androidx.lifecycle.lifecycleScope
 import com.devson.findev.data.FileRepository
 import com.devson.findev.ui.FinDevApp
 import com.devson.findev.ui.theme.FinDevTheme
-import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
 
     private lateinit var repository: FileRepository
     private var hasStorageAccessState by mutableStateOf(false)
-    private var hasInitialIndexed = false
 
     private val manageStorageLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) {
-        refreshStorageStateAndIndex()
+        hasStorageAccessState = checkStorageAccess()
     }
 
     private val legacyStorageLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
         hasStorageAccessState = granted
-        if (granted) refreshStorageStateAndIndex()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -58,38 +54,19 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        if (hasStorageAccessState) {
-            refreshStorageStateAndIndex()
-        } else {
+        if (!hasStorageAccessState) {
             requestStoragePermissions()
         }
     }
 
     override fun onResume() {
         super.onResume()
-        val granted = checkStorageAccess()
-        hasStorageAccessState = granted
-        if (granted && !hasInitialIndexed) {
-            refreshStorageStateAndIndex()
-        }
+        hasStorageAccessState = checkStorageAccess()
     }
 
     override fun onDestroy() {
         super.onDestroy()
         repository.stopWatching()
-    }
-
-    private fun refreshStorageStateAndIndex() {
-        val granted = checkStorageAccess()
-        hasStorageAccessState = granted
-        if (!granted) return
-        repository.startWatching()
-        if (!hasInitialIndexed) {
-            hasInitialIndexed = true
-            lifecycleScope.launch {
-                repository.rebuildIndex()
-            }
-        }
     }
 
     private fun checkStorageAccess(): Boolean {

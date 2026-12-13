@@ -1,8 +1,13 @@
 package com.devson.findev.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -10,9 +15,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -49,6 +54,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -57,6 +63,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.devson.findev.model.FileCategory
 import com.devson.findev.model.FileItem
@@ -158,61 +165,84 @@ fun FileListItem(
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun ExpressiveIndexingOverlay(
+fun UnifiedPullToCenterIndicator(
+    pullDistanceFraction: Float,
+    isIndexing: Boolean,
     indexedCount: Int,
+    containerHeight: Dp,
     modifier: Modifier = Modifier
 ) {
-    val formatted = NumberFormat.getInstance().format(indexedCount)
+    val clampedPull = pullDistanceFraction.coerceIn(0f, 1.2f)
+    if (!isIndexing && clampedPull <= 0.01f) return
+
+    val targetOffsetY = if (isIndexing) {
+        ((containerHeight / 2) - 64.dp).coerceAtLeast(16.dp)
+    } else {
+        (clampedPull * 56f).dp
+    }
+
+    val animatedOffsetY by animateDpAsState(
+        targetValue = targetOffsetY,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioLowBouncy,
+            stiffness = Spring.StiffnessMediumLow
+        ),
+        label = "pullToCenterOffset"
+    )
+    val animatedScale by animateFloatAsState(
+        targetValue = if (isIndexing) 1f else clampedPull.coerceIn(0.35f, 1f),
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioLowBouncy,
+            stiffness = Spring.StiffnessMediumLow
+        ),
+        label = "pullToCenterScale"
+    )
+    val animatedAlpha by animateFloatAsState(
+        targetValue = if (isIndexing) 1f else clampedPull.coerceIn(0f, 1f),
+        label = "pullToCenterAlpha"
+    )
+
     Column(
         modifier = modifier
-            .fillMaxSize()
-            .padding(32.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
+            .offset(y = animatedOffsetY)
+            .graphicsLayer {
+                alpha = animatedAlpha
+            },
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
         ContainedLoadingIndicator(
-            modifier = Modifier.size(64.dp)
+            modifier = Modifier
+                .size(64.dp)
+                .graphicsLayer {
+                    scaleX = animatedScale
+                    scaleY = animatedScale
+                }
         )
-        Spacer(modifier = Modifier.height(20.dp))
-        Text(
-            text = "Indexing files...",
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.semantics { heading() }
-        )
-        Spacer(modifier = Modifier.height(6.dp))
-        Text(
-            text = "$formatted files scanned",
-            style = MaterialTheme.typography.titleMedium.copy(
-                fontFeatureSettings = "tnum"
-            ),
-            color = MaterialTheme.colorScheme.primary
-        )
-    }
-}
-
-@Composable
-fun ExpressiveRefreshingBanner(
-    indexedCount: Int,
-    modifier: Modifier = Modifier
-) {
-    val formatted = NumberFormat.getInstance().format(indexedCount)
-    Surface(
-        shape = RoundedCornerShape(50),
-        color = MaterialTheme.colorScheme.secondaryContainer,
-        tonalElevation = 4.dp,
-        shadowElevation = 2.dp,
-        modifier = modifier.padding(top = 8.dp)
-    ) {
-        Text(
-            text = "Refreshing • $formatted files",
-            style = MaterialTheme.typography.labelLarge.copy(
-                fontFeatureSettings = "tnum"
-            ),
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSecondaryContainer,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-        )
+        AnimatedVisibility(
+            visible = isIndexing,
+            enter = fadeIn(),
+            exit = fadeOut()
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.padding(top = 16.dp)
+            ) {
+                Text(
+                    text = "Indexing files...",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.semantics { heading() }
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "${NumberFormat.getInstance().format(indexedCount)} files scanned",
+                    style = MaterialTheme.typography.bodyLarge.copy(
+                        fontFeatureSettings = "tnum"
+                    ),
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+        }
     }
 }
 
