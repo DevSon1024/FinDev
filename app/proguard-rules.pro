@@ -1,19 +1,20 @@
-# Add project specific ProGuard rules here.
--keep class fi.iki.elonen.** { *; }
+# Keep JNI bridge and progress listener called from C++ (file_indexer.cpp)
+-keep class com.devson.findev.FileIndexerNative {
+    *;
+}
+-keep class com.devson.findev.FileIndexerNative$IndexProgressListener {
+    void onProgress(int);
+}
+
+# Keep JSON and charset detection libraries
 -keep class org.json.** { *; }
+-keep class org.mozilla.universalchardet.** { *; }
 
-# Keep application classes
--keep class com.exiahuang.filehub.** { *; }
-
-# Encrypt strings that might contain credentials
--obfuscationdictionary obfuscation_dic.txt
--classobfuscationdictionary obfuscation_dic.txt
-
-# Ignore R8 missing classes
+# Ignore R8 missing annotation classes
 -dontwarn com.google.errorprone.annotations.**
 -dontwarn javax.annotation.**
 
-# Remove logging in release
+# Remove verbose/debug logging in release
 -assumenosideeffects class android.util.Log {
     public static *** d(...);
     public static *** v(...);

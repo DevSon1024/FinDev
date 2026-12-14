@@ -17,7 +17,7 @@ local.properties
 # Keystore files - NEVER commit
 *.keystore
 *.jks
-keystore.properties
+*.properties
 
 # IDE
 .idea/
