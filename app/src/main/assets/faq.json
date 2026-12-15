@@ -75,7 +75,7 @@
       "points": [
         {
           "title": "Dot Shorthand (.ext)",
-          "body": "Type a leading dot followed by an extension—such as .pdf, .apk, or .mp4—to list all files with that extension. While typing a partial extension like .mk, FinDev also matches extensions starting with those letters."
+          "body": "Type a leading dot followed by an extension, such as .pdf, .apk, or .mp4, to list all files with that extension. While typing a partial extension like .mk, FinDev also matches extensions starting with those letters."
         },
         {
           "title": "Combined ext: Operator",

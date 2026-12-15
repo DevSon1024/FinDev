@@ -68,65 +68,10 @@
 | `MANAGE_EXTERNAL_STORAGE` | Index and open all files on Android 11+ (requested on demand via banner) |
 | `READ_EXTERNAL_STORAGE` | Index and open files on Android 10 and below (`maxSdkVersion="32"`) |
 
-## Project Structure
-
-```text
-FinDev/
-├── Screenshots/
-│   ├── FinDev-App-Icon.svg             # App logo
-│   ├── 1_SearchScreen.jpg
-│   ├── 2_BrowserScreen.jpg
-│   ├── 3_IndexerStatusScreen.jpg
-│   └── 4_FAQScreen.jpg
-├── gradle/
-│   ├── libs.versions.toml              # Centralized dependency & plugin catalog
-│   └── wrapper/gradle-wrapper.properties # Gradle 9.6.0 wrapper
-├── build.gradle.kts
-├── settings.gradle.kts
-└── app/
-    ├── build.gradle.kts
-    └── src/main/
-        ├── AndroidManifest.xml
-        ├── assets/
-        │   └── faq.json                # Editable JSON FAQ data
-        ├── cpp/
-        │   ├── CMakeLists.txt          # NDK CMake build configuration
-        │   └── file_indexer.cpp        # Native C++ indexer, snapshot & paginated search
-        ├── res/
-        │   ├── drawable/               # Adaptive launcher icon foreground & background
-        │   ├── values/                 # Light colors & Theme.FinDev
-        │   ├── values-night/           # Dark launch background color
-        │   └── values-v31/             # Android 12+ splash background theme
-        └── java/com/devson/findev/
-            ├── MainActivity.kt         # Edge-to-edge ComponentActivity & lifecycle
-            ├── FileIndexerNative.kt    # JNI bridge to libfilehub.so
-            ├── FileIndexer.kt          # Kotlin wrapper for native indexer
-            ├── FileWatcher.kt          # Incremental FileObserver + MediaStore delta
-            ├── PreviewHelper.kt        # Text, charset & OOXML extraction
-            ├── data/
-            │   └── FileRepository.kt   # Coroutine repository, snapshot & SharedPreferences
-            ├── model/
-            │   └── FileItem.kt         # @Immutable models, extensions & preview states
-            ├── util/
-            │   └── FileUtils.kt        # Formatting, MIME lookup & FileProvider intents
-            └── ui/
-                ├── FinDevApp.kt        # Compact bottom bar, NavHost & viewer overlay
-                ├── theme/
-                │   └── Theme.kt        # MaterialExpressiveTheme
-                ├── components/
-                │   ├── FileComponents.kt # Unified pull-to-center loader, docks & picker sheet
-                │   └── FileIcon.kt     # Extension-aware FileTypeIcon & FileIconSpec
-                └── screens/
-                    ├── SearchScreen.kt
-                    ├── BrowseScreen.kt
-                    ├── FileViewerScreen.kt
-                    ├── IndexerStatusScreen.kt
-                    └── FaqScreen.kt
-```
-
 ## Credits & Acknowledgements
 
 - **Original Concept & C++ Indexer**: FinDev's native C++ file indexing engine (`file_indexer.cpp`), JNI bridge architecture, `FileWatcher`, and `PreviewHelper` foundation are based on the original **[FileHub Android](https://github.com/filehub1/android)** project (`com.exiahuang.filehub`) by **exiahuang**.
+- **Repository & Contributors**: This repository was detached from the original GitHub fork network so `main` branch commits are registered under `DevSon1024`; **exiahuang** remains in the contributor list and is credited for the original foundation.
 - **FinDev Evolution**: Redesigned as a standalone native Kotlin, Jetpack Compose, and Material 3 Expressive Android application (`com.devson.findev`) with extension-aware icons, paginated search, disk snapshot caching, in-app file viewing, and JSON-driven FAQ.
 
 ## License
