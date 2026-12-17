@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, user-scalable=yes" />
+  <title>Markdown Viewer</title>
+  <style>
+    :root {
+      --bg: #f8f9ff;
+      --fg: #191c20;
+      --muted: #5c6270;
+      --border: #d4d8e4;
+      --code-bg: #ecedf4;
+      --quote-border: #0061a4;
+      --link: #0061a4;
+      --error-bg: #ffdad6;
+      --error-fg: #410002;
+    }
+    body.dark {
+      --bg: #111318;
+      --fg: #e2e2e9;
+      --muted: #a0a6b5;
+      --border: #2e323c;
+      --code-bg: #1d2024;
+      --quote-border: #9ecaff;
+      --link: #9ecaff;
+      --error-bg: #4a1815;
+      --error-fg: #ffb4ab;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 16px 18px 40px 18px;
+      background: var(--bg);
+      color: var(--fg);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-size: 15px;
+      line-height: 1.65;
+      word-wrap: break-word;
+    }
+    #status {
+      padding: 32px 20px;
+      text-align: center;
+      color: var(--muted);
+    }
+    #status.error {
+      border-radius: 16px;
+      background: var(--error-bg);
+      color: var(--error-fg);
+    }
+    #content h1, #content h2, #content h3, #content h4 {
+      margin-top: 1.3em;
+      margin-bottom: 0.5em;
+      line-height: 1.25;
+    }
+    #content h1, #content h2 {
+      padding-bottom: 0.3em;
+      border-bottom: 1px solid var(--border);
+    }
+    #content a { color: var(--link); }
+    #content code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.88em;
+      background: var(--code-bg);
+      padding: 2px 6px;
+      border-radius: 6px;
+    }
+    #content pre {
+      background: var(--code-bg);
+      padding: 12px 14px;
+      border-radius: 12px;
+      overflow-x: auto;
+    }
+    #content pre code {
+      background: transparent;
+      padding: 0;
+    }
+    #content blockquote {
+      margin: 12px 0;
+      padding: 4px 14px;
+      border-left: 4px solid var(--quote-border);
+      color: var(--muted);
+    }
+    #content table {
+      display: block;
+      width: 100%;
+      overflow-x: auto;
+      border-collapse: collapse;
+      margin: 12px 0;
+    }
+    #content th, #content td {
+      border: 1px solid var(--border);
+      padding: 7px 11px;
+      text-align: left;
+    }
+    #content th {
+      background: var(--code-bg);
+    }
+    #content img {
+      max-width: 100%;
+      border-radius: 10px;
+    }
+  </style>
+</head>
+<body>
+  <div id="status">Loading Markdown...</div>
+  <article id="content"></article>
+
+  <script src="https://appassets.androidplatform.net/assets/viewers/lib/marked.min.js"></script>
+  <script src="https://appassets.androidplatform.net/assets/viewers/lib/purify.min.js"></script>
+  <script>
+    (function () {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get("theme") === "dark") {
+        document.body.classList.add("dark");
+      }
+      const statusEl = document.getElementById("status");
+      const contentEl = document.getElementById("content");
+
+      fetch("https://appassets.androidplatform.net/local-file/")
+        .then(function (res) {
+          if (!res.ok) throw new Error("Failed to read file (" + res.status + ")");
+          return res.text();
+        })
+        .then(function (text) {
+          const rawHtml = marked.parse(text, { gfm: true, breaks: true });
+          contentEl.innerHTML = window.DOMPurify ? DOMPurify.sanitize(rawHtml) : rawHtml;
+          statusEl.style.display = "none";
+        })
+        .catch(function (err) {
+          statusEl.className = "error";
+          statusEl.textContent = "Unable to render Markdown (" + (err.message || err) + ").";
+        });
+    })();
+  </script>
+</body>
+</html>

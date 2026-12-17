@@ -10,6 +10,7 @@ import com.devson.findev.FileIndexer
 import com.devson.findev.FileIndexerNative
 import com.devson.findev.FileWatcher
 import com.devson.findev.PreviewHelper
+import com.devson.findev.model.ArchiveEntry
 import com.devson.findev.model.ExtensionStat
 import com.devson.findev.model.FileCategory
 import com.devson.findev.model.FileItem
@@ -393,6 +394,12 @@ class FileRepository(private val context: Context) {
             "html", "htm", "xhtml", "mhtml", "svg" -> {
                 FilePreview.Web(file.absolutePath, extension = ext)
             }
+            "docx" -> FilePreview.Document(file.absolutePath, "viewers/docx.html", ext)
+            "xlsx", "xls", "csv", "ods" -> FilePreview.Document(file.absolutePath, "viewers/xlsx.html", ext)
+            "pptx" -> FilePreview.Document(file.absolutePath, "viewers/pptx.html", ext)
+            "md", "markdown" -> FilePreview.Document(file.absolutePath, "viewers/markdown.html", ext)
+            "epub" -> FilePreview.Document(file.absolutePath, "viewers/epub.html", ext)
+            "zip", "jar", "apk" -> readArchivePreview(file)
             else -> {
                 val json = PreviewHelper.getPreview(file.absolutePath)
                 if (!json.optBoolean("success", false)) {
@@ -415,6 +422,78 @@ class FileRepository(private val context: Context) {
                     }
                 }
             }
+        }
+    }
+
+    private fun readArchivePreview(file: File): FilePreview {
+        return runCatching {
+            java.util.zip.ZipFile(file).use { zip ->
+                val entries = mutableListOf<ArchiveEntry>()
+                var totalFiles = 0
+                var totalCompressed = 0L
+                var totalUncompressed = 0L
+                val enumEntries = zip.entries()
+                while (enumEntries.hasMoreElements()) {
+                    val entry = enumEntries.nextElement()
+                    val cleanPath = entry.name.trimEnd('/')
+                    if (cleanPath.isEmpty()) continue
+                    val entryName = cleanPath.substringAfterLast('/')
+                    val comp = entry.compressedSize.coerceAtLeast(0L)
+                    val uncomp = entry.size.coerceAtLeast(0L)
+                    if (!entry.isDirectory) {
+                        totalFiles++
+                        totalCompressed += comp
+                        totalUncompressed += uncomp
+                    }
+                    entries.add(
+                        ArchiveEntry(
+                            name = entryName,
+                            fullPath = cleanPath,
+                            isDirectory = entry.isDirectory,
+                            compressedSize = comp,
+                            uncompressedSize = uncomp
+                        )
+                    )
+                }
+                FilePreview.Archive(
+                    path = file.absolutePath,
+                    entries = entries,
+                    totalFiles = totalFiles,
+                    compressedSize = totalCompressed,
+                    uncompressedSize = totalUncompressed
+                )
+            }
+        }.getOrElse {
+            FilePreview.Error("Unable to read archive: ${it.message}")
+        }
+    }
+
+    suspend fun extractArchiveEntry(archivePath: String, entryPath: String): FileItem? = withContext(Dispatchers.IO) {
+        runCatching {
+            val previewDir = File(context.cacheDir, "archive_preview").apply { mkdirs() }
+            java.util.zip.ZipFile(File(archivePath)).use { zip ->
+                val entry = zip.getEntry(entryPath) ?: return@withContext null
+                val safeName = entryPath.substringAfterLast('/').ifEmpty { "entry" }
+                val outFile = File(previewDir, safeName)
+                zip.getInputStream(entry).use { input ->
+                    outFile.outputStream().use { output ->
+                        input.copyTo(output)
+                    }
+                }
+                FileItem(
+                    name = safeName,
+                    path = outFile.absolutePath,
+                    size = outFile.length(),
+                    modified = outFile.lastModified(),
+                    isDirectory = false
+                )
+            }
+        }.getOrNull()
+    }
+
+    fun clearArchivePreviewCache() {
+        runCatching {
+            File(context.cacheDir, "archive_preview").deleteRecursively()
         }
     }
 

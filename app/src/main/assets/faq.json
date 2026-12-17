@@ -60,8 +60,8 @@
           "body": "Instead of forcing you out to third-party apps every time you tap a file, FinDev inspects the file extension and renders it directly inside the app."
         },
         {
-          "title": "Native & Embedded Browser Renderers",
-          "body": "Text, source code, Markdown, JSON/XML, Office documents (.docx/.pptx), PDFs (PdfRenderer), zoomable images, audio (MediaPlayer), video (VideoView), and HTML/SVG via the embedded WebView browser mode all work offline inside FinDev."
+          "title": "Native & Offline Multi-Format Viewers",
+          "body": "Text, source code, Markdown (rendered & raw), Office documents (.docx, .xlsx/.csv, .pptx), EPUB e-books, ZIP/JAR/APK archives, PDFs (PdfRenderer), zoomable images, audio (MediaPlayer), video (VideoView), and HTML/SVG all render 100% offline inside FinDev."
         },
         {
           "title": "External Fallback",

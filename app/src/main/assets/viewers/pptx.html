@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, user-scalable=yes" />
+  <title>Presentation Viewer</title>
+  <style>
+    :root {
+      --bg: #f2f3fa;
+      --fg: #191c20;
+      --card: #ffffff;
+      --border: #d4d8e4;
+      --muted: #5c6270;
+      --accent: #0061a4;
+      --accent-fg: #ffffff;
+      --error-bg: #ffdad6;
+      --error-fg: #410002;
+    }
+    body.dark {
+      --bg: #111318;
+      --fg: #e2e2e9;
+      --card: #1b1e24;
+      --border: #2e323c;
+      --muted: #a0a6b5;
+      --accent: #9ecaff;
+      --accent-fg: #003258;
+      --error-bg: #4a1815;
+      --error-fg: #ffb4ab;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 0 0 76px 0;
+      background: var(--bg);
+      color: var(--fg);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    #status {
+      padding: 32px 20px;
+      text-align: center;
+      color: var(--muted);
+      font-size: 15px;
+    }
+    #status.error {
+      margin: 20px;
+      border-radius: 16px;
+      background: var(--error-bg);
+      color: var(--error-fg);
+    }
+    #deck {
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      max-width: 820px;
+      margin: 0 auto;
+    }
+    .slide-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 18px;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.08);
+    }
+    .slide-badge {
+      display: inline-block;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--accent);
+      margin-bottom: 10px;
+      letter-spacing: 0.4px;
+      text-transform: uppercase;
+    }
+    .slide-card h2 {
+      margin: 0 0 10px 0;
+      font-size: 18px;
+      line-height: 1.3;
+    }
+    .slide-card p {
+      margin: 6px 0;
+      font-size: 14px;
+      line-height: 1.5;
+    }
+    .slide-card img {
+      max-width: 100%;
+      border-radius: 10px;
+      margin: 10px 0;
+      display: block;
+    }
+    .slide-card table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 10px 0;
+      font-size: 13px;
+    }
+    .slide-card td {
+      border: 1px solid var(--border);
+      padding: 6px 8px;
+    }
+    #controls {
+      position: fixed;
+      bottom: 12px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: none;
+      align-items: center;
+      gap: 12px;
+      padding: 8px 14px;
+      border-radius: 999px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      box-shadow: 0 4px 16px rgba(0,0,0,0.18);
+    }
+    .nav-btn {
+      border: none;
+      border-radius: 999px;
+      padding: 7px 14px;
+      font-size: 13px;
+      font-weight: 600;
+      background: var(--accent);
+      color: var(--accent-fg);
+      cursor: pointer;
+    }
+    .nav-btn:disabled {
+      opacity: 0.4;
+      cursor: default;
+    }
+    #counter {
+      font-size: 13px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+  </style>
+</head>
+<body>
+  <div id="status">Loading presentation...</div>
+  <div id="deck"></div>
+  <div id="controls">
+    <button id="prevBtn" class="nav-btn">Prev</button>
+    <span id="counter">Slide 1 / 1</span>
+    <button id="nextBtn" class="nav-btn">Next</button>
+  </div>
+
+  <script src="https://appassets.androidplatform.net/assets/viewers/lib/jszip.min.js"></script>
+  <script>
+    (function () {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get("theme") === "dark") {
+        document.body.classList.add("dark");
+      }
+      const statusEl = document.getElementById("status");
+      const deckEl = document.getElementById("deck");
+      const controlsEl = document.getElementById("controls");
+      const prevBtn = document.getElementById("prevBtn");
+      const nextBtn = document.getElementById("nextBtn");
+      const counterEl = document.getElementById("counter");
+
+      let slideCards = [];
+      let currentSlide = 0;
+
+      function updateCounter() {
+        counterEl.textContent = "Slide " + (currentSlide + 1) + " / " + slideCards.length;
+        prevBtn.disabled = currentSlide <= 0;
+        nextBtn.disabled = currentSlide >= slideCards.length - 1;
+      }
+
+      function jumpToSlide(idx) {
+        if (idx < 0 || idx >= slideCards.length) return;
+        currentSlide = idx;
+        updateCounter();
+        slideCards[idx].scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+
+      prevBtn.onclick = function () { jumpToSlide(currentSlide - 1); };
+      nextBtn.onclick = function () { jumpToSlide(currentSlide + 1); };
+
+      function mimeFromExt(name) {
+        const ext = name.split(".").pop().toLowerCase();
+        if (ext === "png") return "image/png";
+        if (ext === "gif") return "image/gif";
+        if (ext === "webp") return "image/webp";
+        if (ext === "svg") return "image/svg+xml";
+        return "image/jpeg";
+      }
+
+      fetch("https://appassets.androidplatform.net/local-file/")
+        .then(function (res) {
+          if (!res.ok) throw new Error("Failed to read file (" + res.status + ")");
+          return res.arrayBuffer();
+        })
+        .then(function (buffer) {
+          return JSZip.loadAsync(buffer);
+        })
+        .then(async function (zip) {
+          const slideFiles = Object.keys(zip.files)
+            .filter(function (p) { return /^ppt\/slides\/slide\d+\.xml$/.test(p); })
+            .sort(function (a, b) {
+              const na = parseInt(a.match(/slide(\d+)\.xml$/)[1], 10);
+              const nb = parseInt(b.match(/slide(\d+)\.xml$/)[1], 10);
+              return na - nb;
+            });
+
+          if (slideFiles.length === 0) throw new Error("No slides found");
+
+          const mediaCache = {};
+          const parser = new DOMParser();
+
+          for (let i = 0; i < slideFiles.length; i++) {
+            const slidePath = slideFiles[i];
+            const xmlText = await zip.file(slidePath).async("string");
+            const doc = parser.parseFromString(xmlText, "application/xml");
+
+            const relsPath = slidePath.replace("ppt/slides/", "ppt/slides/_rels/") + ".rels";
+            const relMap = {};
+            if (zip.file(relsPath)) {
+              const relXml = await zip.file(relsPath).async("string");
+              const relDoc = parser.parseFromString(relXml, "application/xml");
+              const rels = relDoc.getElementsByTagName("Relationship");
+              for (let r = 0; r < rels.length; r++) {
+                const id = rels[r].getAttribute("Id");
+                const target = rels[r].getAttribute("Target") || "";
+                if (id && target) {
+                  relMap[id] = target.replace("../", "ppt/");
+                }
+              }
+            }
+
+            const card = document.createElement("div");
+            card.className = "slide-card";
+
+            const badge = document.createElement("div");
+            badge.className = "slide-badge";
+            badge.textContent = "Slide " + (i + 1) + " of " + slideFiles.length;
+            card.appendChild(badge);
+
+            const paragraphs = doc.getElementsByTagName("a:p");
+            let firstHeading = true;
+            for (let p = 0; p < paragraphs.length; p++) {
+              const texts = paragraphs[p].getElementsByTagName("a:t");
+              let line = "";
+              for (let t = 0; t < texts.length; t++) {
+                line += texts[t].textContent || "";
+              }
+              line = line.trim();
+              if (!line) continue;
+              const el = document.createElement(firstHeading ? "h2" : "p");
+              firstHeading = false;
+              el.textContent = line;
+              card.appendChild(el);
+            }
+
+            const blips = doc.getElementsByTagName("a:blip");
+            for (let b = 0; b < blips.length; b++) {
+              const embedId = blips[b].getAttribute("r:embed");
+              const mediaPath = relMap[embedId];
+              if (mediaPath && zip.file(mediaPath)) {
+                if (!mediaCache[mediaPath]) {
+                  const b64 = await zip.file(mediaPath).async("base64");
+                  mediaCache[mediaPath] = "data:" + mimeFromExt(mediaPath) + ";base64," + b64;
+                }
+                const img = document.createElement("img");
+                img.src = mediaCache[mediaPath];
+                card.appendChild(img);
+              }
+            }
+
+            deckEl.appendChild(card);
+            slideCards.push(card);
+          }
+
+          statusEl.style.display = "none";
+          if (slideCards.length > 1) {
+            controlsEl.style.display = "flex";
+            updateCounter();
+          }
+        })
+        .catch(function (err) {
+          statusEl.className = "error";
+          statusEl.textContent = "Unable to render this presentation offline (" + (err.message || err) + "). Tap Open Externally in the top bar.";
+        });
+    })();
+  </script>
+</body>
+</html>

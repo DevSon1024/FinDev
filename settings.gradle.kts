@@ -20,5 +20,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "filehub"
+rootProject.name = "Findev"
 include(":app")

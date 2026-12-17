@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=2.0" />
+  <title>EPUB Reader</title>
+  <style>
+    :root {
+      --bg: #f8f9ff;
+      --fg: #191c20;
+      --surface: #ecedf4;
+      --border: #d4d8e4;
+      --accent: #0061a4;
+      --accent-fg: #ffffff;
+      --muted: #5c6270;
+      --error-bg: #ffdad6;
+      --error-fg: #410002;
+    }
+    body.dark {
+      --bg: #111318;
+      --fg: #e2e2e9;
+      --surface: #1d2024;
+      --border: #2e323c;
+      --accent: #9ecaff;
+      --accent-fg: #003258;
+      --muted: #a0a6b5;
+      --error-bg: #4a1815;
+      --error-fg: #ffb4ab;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--bg);
+      color: var(--fg);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    #layout {
+      display: flex;
+      flex-direction: column;
+      width: 100%;
+      height: 100%;
+    }
+    #viewer {
+      flex: 1;
+      width: 100%;
+      min-height: 0;
+      position: relative;
+    }
+    #status {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      text-align: center;
+      color: var(--muted);
+      z-index: 5;
+      background: var(--bg);
+    }
+    #status.error {
+      background: var(--error-bg);
+      color: var(--error-fg);
+    }
+    #toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 8px 12px;
+      background: var(--surface);
+      border-top: 1px solid var(--border);
+    }
+    .btn {
+      border: none;
+      border-radius: 999px;
+      padding: 7px 12px;
+      font-size: 13px;
+      font-weight: 600;
+      background: var(--accent);
+      color: var(--accent-fg);
+      cursor: pointer;
+    }
+    .btn.tonal {
+      background: transparent;
+      color: var(--fg);
+      border: 1px solid var(--border);
+    }
+    #toc-drawer {
+      position: fixed;
+      inset: 0 22% 52px 0;
+      background: var(--surface);
+      border-right: 1px solid var(--border);
+      z-index: 20;
+      display: none;
+      flex-direction: column;
+      padding: 14px;
+      overflow-y: auto;
+      box-shadow: 4px 0 20px rgba(0,0,0,0.25);
+    }
+    #toc-drawer.open { display: flex; }
+    #toc-drawer h3 {
+      margin: 0 0 12px 0;
+      font-size: 16px;
+    }
+    .toc-item {
+      border: none;
+      background: transparent;
+      color: var(--fg);
+      text-align: left;
+      padding: 10px 8px;
+      border-bottom: 1px solid var(--border);
+      font-size: 14px;
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+  <div id="layout">
+    <div id="viewer">
+      <div id="status">Loading EPUB book...</div>
+    </div>
+    <div id="toolbar">
+      <button id="tocBtn" class="btn tonal">TOC</button>
+      <div style="display:flex;gap:6px;">
+        <button id="fontDownBtn" class="btn tonal">A-</button>
+        <button id="fontUpBtn" class="btn tonal">A+</button>
+      </div>
+      <div style="display:flex;gap:6px;">
+        <button id="prevBtn" class="btn">Prev</button>
+        <button id="nextBtn" class="btn">Next</button>
+      </div>
+    </div>
+  </div>
+  <div id="toc-drawer">
+    <h3>Table of Contents</h3>
+    <div id="toc-list"></div>
+  </div>
+
+  <script src="https://appassets.androidplatform.net/assets/viewers/lib/jszip.min.js"></script>
+  <script src="https://appassets.androidplatform.net/assets/viewers/lib/epub.min.js"></script>
+  <script>
+    (function () {
+      const params = new URLSearchParams(window.location.search);
+      const isDark = params.get("theme") === "dark";
+      if (isDark) document.body.classList.add("dark");
+
+      const statusEl = document.getElementById("status");
+      const tocDrawer = document.getElementById("toc-drawer");
+      const tocList = document.getElementById("toc-list");
+      let rendition = null;
+      let fontSize = 105;
+
+      document.getElementById("tocBtn").onclick = function () {
+        tocDrawer.classList.toggle("open");
+      };
+      document.getElementById("prevBtn").onclick = function () {
+        if (rendition) rendition.prev();
+      };
+      document.getElementById("nextBtn").onclick = function () {
+        if (rendition) rendition.next();
+      };
+      document.getElementById("fontDownBtn").onclick = function () {
+        fontSize = Math.max(75, fontSize - 10);
+        if (rendition) rendition.themes.fontSize(fontSize + "%");
+      };
+      document.getElementById("fontUpBtn").onclick = function () {
+        fontSize = Math.min(180, fontSize + 10);
+        if (rendition) rendition.themes.fontSize(fontSize + "%");
+      };
+
+      fetch("https://appassets.androidplatform.net/local-file/")
+        .then(function (res) {
+          if (!res.ok) throw new Error("Failed to read file (" + res.status + ")");
+          return res.arrayBuffer();
+        })
+        .then(function (buffer) {
+          const book = ePub(buffer);
+          rendition = book.renderTo("viewer", {
+            width: "100%",
+            height: "100%",
+            flow: "paginated"
+          });
+          rendition.themes.default({
+            body: {
+              background: isDark ? "#111318" : "#f8f9ff",
+              color: isDark ? "#e2e2e9" : "#191c20",
+              "font-family": "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
+              "line-height": "1.6"
+            }
+          });
+          rendition.themes.fontSize(fontSize + "%");
+          return book.loaded.navigation.then(function (nav) {
+            (nav.toc || []).forEach(function (chapter) {
+              const btn = document.createElement("button");
+              btn.className = "toc-item";
+              btn.textContent = chapter.label ? chapter.label.trim() : "Chapter";
+              btn.onclick = function () {
+                rendition.display(chapter.href);
+                tocDrawer.classList.remove("open");
+              };
+              tocList.appendChild(btn);
+            });
+            return rendition.display();
+          });
+        })
+        .then(function () {
+          statusEl.style.display = "none";
+        })
+        .catch(function (err) {
+          statusEl.className = "error";
+          statusEl.textContent = "Unable to open this EPUB offline (" + (err.message || err) + "). Tap Open Externally in the top bar.";
+        });
+    })();
+  </script>
+</body>
+</html>

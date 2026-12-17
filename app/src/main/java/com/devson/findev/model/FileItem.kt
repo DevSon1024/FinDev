@@ -105,6 +105,15 @@ data class IndexerState(
     val statusText: String = "Not initialized"
 )
 
+@Immutable
+data class ArchiveEntry(
+    val name: String,
+    val fullPath: String,
+    val isDirectory: Boolean,
+    val compressedSize: Long,
+    val uncompressedSize: Long
+)
+
 sealed interface FilePreview {
     data object Loading : FilePreview
     data class Text(
@@ -118,6 +127,14 @@ sealed interface FilePreview {
     data class Pdf(val path: String, val pageCount: Int) : FilePreview
     data class Media(val path: String, val isAudio: Boolean, val extension: String) : FilePreview
     data class Web(val path: String, val extension: String) : FilePreview
+    data class Document(val path: String, val viewerAsset: String, val extension: String) : FilePreview
+    data class Archive(
+        val path: String,
+        val entries: List<ArchiveEntry>,
+        val totalFiles: Int,
+        val compressedSize: Long,
+        val uncompressedSize: Long
+    ) : FilePreview
     data class Unsupported(val extension: String, val reason: String) : FilePreview
     data class Error(val message: String) : FilePreview
 }

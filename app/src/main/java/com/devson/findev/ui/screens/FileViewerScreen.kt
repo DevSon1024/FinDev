@@ -7,6 +7,8 @@ import android.media.MediaPlayer
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -14,11 +16,14 @@ import android.widget.MediaController
 import android.widget.VideoView
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -26,6 +31,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
@@ -35,10 +42,12 @@ import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.AudioFile
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -47,6 +56,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
@@ -61,6 +72,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -75,14 +87,21 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.webkit.WebViewAssetLoader
+import com.devson.findev.PreviewHelper
 import com.devson.findev.data.FileRepository
+import com.devson.findev.model.ArchiveEntry
 import com.devson.findev.model.FileItem
 import com.devson.findev.model.FilePreview
+import com.devson.findev.ui.components.FileTypeIcon
 import com.devson.findev.util.FileUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.FileInputStream
+import java.text.NumberFormat
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -92,12 +111,49 @@ fun FileViewerScreen(
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
+    val isDarkTheme = isSystemInDarkTheme()
+    val scope = rememberCoroutineScope()
     var preview by remember(fileItem.path) { mutableStateOf<FilePreview>(FilePreview.Loading) }
     var forceInAppBrowser by remember(fileItem.path) { mutableStateOf(false) }
+    var showRawMarkdown by remember(fileItem.path) { mutableStateOf(false) }
+    var rawMarkdownText by remember(fileItem.path) { mutableStateOf<FilePreview.Text?>(null) }
+    var nestedArchiveItem by remember(fileItem.path) { mutableStateOf<FileItem?>(null) }
+
+    val activeNested = nestedArchiveItem
+    if (activeNested != null) {
+        FileViewerScreen(
+            fileItem = activeNested,
+            repository = repository,
+            onBack = { nestedArchiveItem = null }
+        )
+        return
+    }
+
+    DisposableEffect(fileItem.path) {
+        onDispose {
+            if (fileItem.extension in setOf("zip", "jar", "apk")) {
+                repository.clearArchivePreviewCache()
+            }
+        }
+    }
 
     LaunchedEffect(fileItem.path) {
         preview = FilePreview.Loading
         preview = repository.loadPreview(fileItem)
+    }
+
+    LaunchedEffect(showRawMarkdown, fileItem.path) {
+        if (showRawMarkdown && rawMarkdownText == null) {
+            val json = withContext(Dispatchers.IO) { PreviewHelper.getPreview(fileItem.path) }
+            if (json.optBoolean("success", false) && json.optString("contentEncoding") == "utf8") {
+                rawMarkdownText = FilePreview.Text(
+                    content = json.optString("data"),
+                    charset = json.optString("charset", "UTF-8"),
+                    truncated = json.optBoolean("truncated", false),
+                    extension = fileItem.extension
+                )
+            }
+        }
     }
 
     Scaffold(
@@ -124,6 +180,15 @@ fun FileViewerScreen(
                     }
                 },
                 actions = {
+                    if (fileItem.extension == "md" || fileItem.extension == "markdown") {
+                        IconButton(onClick = { showRawMarkdown = !showRawMarkdown }) {
+                            Icon(
+                                imageVector = Icons.Default.Code,
+                                contentDescription = if (showRawMarkdown) "Show rendered Markdown" else "Show raw Markdown",
+                                tint = if (showRawMarkdown) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
                     IconButton(onClick = { forceInAppBrowser = !forceInAppBrowser }) {
                         Icon(
                             imageVector = Icons.Default.Language,
@@ -178,6 +243,32 @@ fun FileViewerScreen(
                     }
                     is FilePreview.Web -> {
                         InAppBrowserContent(path = state.path)
+                    }
+                    is FilePreview.Document -> {
+                        if ((state.extension == "md" || state.extension == "markdown") && showRawMarkdown) {
+                            val raw = rawMarkdownText
+                            if (raw != null) TextPreviewContent(raw)
+                            else CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
+                        } else {
+                            OfflineDocumentWebView(
+                                file = File(state.path),
+                                viewerHtmlAsset = state.viewerAsset,
+                                isDarkTheme = isDarkTheme
+                            )
+                        }
+                    }
+                    is FilePreview.Archive -> {
+                        ArchiveViewer(
+                            archive = state,
+                            onOpenEntry = { entry ->
+                                scope.launch {
+                                    val extracted = repository.extractArchiveEntry(state.path, entry.fullPath)
+                                    if (extracted != null) {
+                                        nestedArchiveItem = extracted
+                                    }
+                                }
+                            }
+                        )
                     }
                     is FilePreview.Unsupported -> {
                         UnsupportedPreviewContent(
@@ -563,6 +654,226 @@ private fun UnsupportedPreviewContent(
                 Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null)
                 Spacer(modifier = Modifier.size(8.dp))
                 Text("External App")
+            }
+        }
+    }
+}
+
+
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+private fun OfflineDocumentWebView(
+    file: File,
+    viewerHtmlAsset: String,
+    isDarkTheme: Boolean
+) {
+    val context = LocalContext.current
+    var webViewRef by remember(file.absolutePath, viewerHtmlAsset) { mutableStateOf<WebView?>(null) }
+
+    val assetLoader = remember(file.absolutePath, context) {
+        WebViewAssetLoader.Builder()
+            .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(context))
+            .addPathHandler("/local-file/") { _ ->
+                runCatching {
+                    val stream = FileInputStream(file)
+                    WebResourceResponse(
+                        "application/octet-stream",
+                        null,
+                        200,
+                        "OK",
+                        mapOf("Access-Control-Allow-Origin" to "*"),
+                        stream
+                    )
+                }.getOrNull()
+            }
+            .build()
+    }
+
+    DisposableEffect(file.absolutePath, viewerHtmlAsset) {
+        onDispose {
+            webViewRef?.apply {
+                stopLoading()
+                destroy()
+            }
+            webViewRef = null
+        }
+    }
+
+    val themeParam = if (isDarkTheme) "dark" else "light"
+    val targetUrl = "https://appassets.androidplatform.net/assets/$viewerHtmlAsset?theme=$themeParam"
+
+    AndroidView(
+        modifier = Modifier.fillMaxSize(),
+        factory = { ctx ->
+            WebView(ctx).apply {
+                settings.javaScriptEnabled = true
+                settings.domStorageEnabled = true
+                settings.builtInZoomControls = true
+                settings.displayZoomControls = false
+                settings.allowFileAccess = false
+                settings.allowContentAccess = false
+                webViewClient = object : WebViewClient() {
+                    override fun shouldInterceptRequest(
+                        view: WebView?,
+                        request: WebResourceRequest
+                    ): WebResourceResponse? {
+                        return assetLoader.shouldInterceptRequest(request.url)
+                    }
+                }
+                webChromeClient = WebChromeClient()
+                loadUrl(targetUrl)
+                webViewRef = this
+            }
+        }
+    )
+}
+
+@Composable
+private fun ArchiveViewer(
+    archive: FilePreview.Archive,
+    onOpenEntry: (ArchiveEntry) -> Unit
+) {
+    var currentDir by remember(archive.path) { mutableStateOf("") }
+
+    val visibleEntries = remember(archive.entries, currentDir) {
+        val prefix = if (currentDir.isEmpty()) "" else "$currentDir/"
+        val folders = linkedMapOf<String, ArchiveEntry>()
+        val files = mutableListOf<ArchiveEntry>()
+
+        for (entry in archive.entries) {
+            if (prefix.isNotEmpty() && !entry.fullPath.startsWith(prefix)) continue
+            val remainder = entry.fullPath.removePrefix(prefix)
+            if (remainder.isEmpty()) continue
+            val slashIdx = remainder.indexOf('/')
+            if (slashIdx >= 0) {
+                val folderName = remainder.substring(0, slashIdx)
+                val folderPath = if (currentDir.isEmpty()) folderName else "$currentDir/$folderName"
+                folders.putIfAbsent(
+                    folderPath,
+                    ArchiveEntry(
+                        name = folderName,
+                        fullPath = folderPath,
+                        isDirectory = true,
+                        compressedSize = 0L,
+                        uncompressedSize = 0L
+                    )
+                )
+            } else if (entry.isDirectory) {
+                folders.putIfAbsent(entry.fullPath, entry)
+            } else {
+                files.add(entry)
+            }
+        }
+
+        val sortedFolders = folders.values.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
+        val sortedFiles = files.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
+        sortedFolders + sortedFiles
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 16.dp)
+    ) {
+        Surface(
+            color = MaterialTheme.colorScheme.primaryContainer,
+            shape = MaterialTheme.shapes.large,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 8.dp)
+        ) {
+            Column(modifier = Modifier.padding(14.dp)) {
+                Text(
+                    text = "${NumberFormat.getInstance().format(archive.totalFiles)} files in archive",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+                Text(
+                    text = "Compressed: ${FileUtils.formatBytes(archive.compressedSize)} • Uncompressed: ${FileUtils.formatBytes(archive.uncompressedSize)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+            }
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            AssistChip(
+                onClick = { currentDir = "" },
+                label = { Text("Root") }
+            )
+            if (currentDir.isNotEmpty()) {
+                val segments = currentDir.split('/')
+                segments.forEachIndexed { index, segment ->
+                    val targetPath = segments.take(index + 1).joinToString("/")
+                    AssistChip(
+                        onClick = { currentDir = targetPath },
+                        label = { Text(segment) }
+                    )
+                }
+            }
+        }
+
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            items(visibleEntries, key = { "${it.isDirectory}:${it.fullPath}" }) { entry ->
+                val pseudoItem = remember(entry) {
+                    FileItem(
+                        name = entry.name,
+                        path = entry.fullPath,
+                        size = entry.uncompressedSize,
+                        modified = 0L,
+                        isDirectory = entry.isDirectory
+                    )
+                }
+                Surface(
+                    shape = MaterialTheme.shapes.medium,
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            if (entry.isDirectory) {
+                                currentDir = entry.fullPath
+                            } else {
+                                onOpenEntry(entry)
+                            }
+                        }
+                ) {
+                    ListItem(
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                        leadingContent = { FileTypeIcon(file = pseudoItem) },
+                        headlineContent = {
+                            Text(
+                                text = entry.name,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
+                        supportingContent = {
+                            Text(
+                                text = if (entry.isDirectory) {
+                                    "Folder"
+                                } else {
+                                    "${FileUtils.formatBytes(entry.uncompressedSize)} (compressed ${FileUtils.formatBytes(entry.compressedSize)})"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    )
+                }
             }
         }
     }
