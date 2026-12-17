@@ -454,7 +454,7 @@ fun ExtensionPickerBottomSheet(
             OutlinedTextField(
                 value = filterQuery,
                 onValueChange = { filterQuery = it },
-                placeholder = { Text("Search extensions (e.g. mk, pdf, kt)...") },
+                placeholder = { Text("Search extensions (e.g. mp4)") },
                 leadingIcon = {
                     Icon(Icons.Default.Search, contentDescription = null)
                 },

@@ -128,6 +128,7 @@ sealed interface FilePreview {
     data class Media(val path: String, val isAudio: Boolean, val extension: String) : FilePreview
     data class Web(val path: String, val extension: String) : FilePreview
     data class Document(val path: String, val viewerAsset: String, val extension: String) : FilePreview
+    data class Package(val path: String, val extension: String) : FilePreview
     data class Archive(
         val path: String,
         val entries: List<ArchiveEntry>,

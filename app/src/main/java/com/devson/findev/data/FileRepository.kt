@@ -399,7 +399,8 @@ class FileRepository(private val context: Context) {
             "pptx" -> FilePreview.Document(file.absolutePath, "viewers/pptx.html", ext)
             "md", "markdown" -> FilePreview.Document(file.absolutePath, "viewers/markdown.html", ext)
             "epub" -> FilePreview.Document(file.absolutePath, "viewers/epub.html", ext)
-            "zip", "jar", "apk" -> readArchivePreview(file)
+            "apk", "aab", "xapk", "apks", "apkm" -> FilePreview.Package(file.absolutePath, ext)
+            "zip", "jar" -> readArchivePreview(file)
             else -> {
                 val json = PreviewHelper.getPreview(file.absolutePath)
                 if (!json.optBoolean("success", false)) {

@@ -61,7 +61,7 @@
         },
         {
           "title": "Native & Offline Multi-Format Viewers",
-          "body": "Text, source code, Markdown (rendered & raw), Office documents (.docx, .xlsx/.csv, .pptx), EPUB e-books, ZIP/JAR/APK archives, PDFs (PdfRenderer), zoomable images, audio (MediaPlayer), video (VideoView), and HTML/SVG all render 100% offline inside FinDev."
+          "body": "Text, source code, Markdown (rendered & raw), Office documents (.docx, .xlsx/.csv, .pptx), EPUB e-books, ZIP/JAR archives, APK/AAB/XAPK/APKS/APKM Package Analyzer (7 tabs with permissions, components, signature & security audit), PDFs (PdfRenderer), zoomable images, audio (MediaPlayer), video (VideoView), and HTML/SVG all render 100% offline inside FinDev."
         },
         {
           "title": "External Fallback",

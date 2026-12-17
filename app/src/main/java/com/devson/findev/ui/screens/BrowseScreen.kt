@@ -32,8 +32,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -74,7 +72,6 @@ fun BrowseScreen(
     var items by remember { mutableStateOf<List<FileItem>>(emptyList()) }
     var isLoading by remember { mutableStateOf(false) }
     var sortMenuExpanded by remember { mutableStateOf(false) }
-    val pullToRefreshState = rememberPullToRefreshState()
     val contentAlpha by animateFloatAsState(
         targetValue = if (indexerState.isIndexing) 0f else 1f,
         label = "browseContentAlpha"
@@ -182,27 +179,12 @@ fun BrowseScreen(
 
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val containerHeight = maxHeight
-            PullToRefreshBox(
-                isRefreshing = indexerState.isIndexing,
-                onRefresh = { if (hasStorageAccess) onRefreshIndex() },
-                state = pullToRefreshState,
-                indicator = {
-                    UnifiedPullToCenterIndicator(
-                        pullDistanceFraction = pullToRefreshState.distanceFraction,
-                        isIndexing = indexerState.isIndexing,
-                        indexedCount = indexerState.indexedCount,
-                        containerHeight = containerHeight,
-                        modifier = Modifier.align(Alignment.TopCenter)
-                    )
-                },
-                modifier = Modifier.fillMaxSize()
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { alpha = contentAlpha }
             ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer { alpha = contentAlpha }
-                ) {
-                    when {
+                when {
                         !isLoading && items.isEmpty() -> {
                             Box(
                                 modifier = Modifier
@@ -234,10 +216,17 @@ fun BrowseScreen(
                                     )
                                 }
                             }
-                        }
                     }
                 }
             }
+
+            UnifiedPullToCenterIndicator(
+                pullDistanceFraction = 0f,
+                isIndexing = indexerState.isIndexing,
+                indexedCount = indexerState.indexedCount,
+                containerHeight = containerHeight,
+                modifier = Modifier.align(Alignment.TopCenter)
+            )
         }
     }
 }

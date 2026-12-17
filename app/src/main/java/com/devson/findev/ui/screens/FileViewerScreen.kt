@@ -52,7 +52,9 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ContainedLoadingIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -90,6 +92,10 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.webkit.WebViewAssetLoader
 import com.devson.findev.PreviewHelper
 import com.devson.findev.data.FileRepository
+import com.devson.findev.features.apkanalyzer.data.export.ApkReportExporter
+import com.devson.findev.features.apkanalyzer.data.repository.ApkAnalyzerRepositoryImpl
+import com.devson.findev.features.apkanalyzer.domain.model.ApkAnalysisResult
+import com.devson.findev.features.apkanalyzer.ui.ApkDetailsScreen
 import com.devson.findev.model.ArchiveEntry
 import com.devson.findev.model.FileItem
 import com.devson.findev.model.FilePreview
@@ -125,6 +131,14 @@ fun FileViewerScreen(
             fileItem = activeNested,
             repository = repository,
             onBack = { nestedArchiveItem = null }
+        )
+        return
+    }
+
+    if (fileItem.extension in setOf("apk", "aab", "xapk", "apks", "apkm")) {
+        PackageAnalyzerHost(
+            fileItem = fileItem,
+            onBack = onBack
         )
         return
     }
@@ -244,6 +258,7 @@ fun FileViewerScreen(
                     is FilePreview.Web -> {
                         InAppBrowserContent(path = state.path)
                     }
+                    is FilePreview.Package -> Unit
                     is FilePreview.Document -> {
                         if ((state.extension == "md" || state.extension == "markdown") && showRawMarkdown) {
                             val raw = rawMarkdownText
@@ -872,6 +887,75 @@ private fun ArchiveViewer(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
+                    )
+                }
+            }
+        }
+    }
+}
+
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun PackageAnalyzerHost(
+    fileItem: FileItem,
+    onBack: () -> Unit
+) {
+    val context = LocalContext.current
+    var analysisResult by remember(fileItem.path) { mutableStateOf<ApkAnalysisResult?>(null) }
+    var errorMessage by remember(fileItem.path) { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(fileItem.path) {
+        analysisResult = null
+        errorMessage = null
+        val repo = ApkAnalyzerRepositoryImpl(context)
+        val res = withContext(Dispatchers.IO) {
+            repo.analyzeFile(File(fileItem.path))
+        }
+        res.onSuccess { analysisResult = it }
+            .onFailure { errorMessage = it.message ?: "Unable to analyze package" }
+    }
+
+    when {
+        analysisResult != null -> {
+            val result = analysisResult!!
+            ApkDetailsScreen(
+                result = result,
+                onBack = onBack,
+                onExportJson = {
+                    runCatching {
+                        val reportDir = File(context.cacheDir, "apk_reports").apply { mkdirs() }
+                        val outFile = File(reportDir, "${result.metadata.packageName}_report.json")
+                        outFile.outputStream().use { stream ->
+                            ApkReportExporter().exportToJson(result, stream)
+                        }
+                        FileUtils.shareFile(context, outFile.absolutePath)
+                    }
+                },
+                onOpenExternal = {
+                    FileUtils.openExternally(context, fileItem.path)
+                }
+            )
+        }
+        errorMessage != null -> {
+            UnsupportedPreviewContent(
+                reason = errorMessage ?: "Analysis failed",
+                onOpenInAppBrowser = {},
+                onOpenExternal = { FileUtils.openExternally(context, fileItem.path) }
+            )
+        }
+        else -> {
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    ContainedLoadingIndicator(modifier = Modifier.size(64.dp))
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Text(
+                        text = "Analyzing ${fileItem.name}...",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold
                     )
                 }
             }

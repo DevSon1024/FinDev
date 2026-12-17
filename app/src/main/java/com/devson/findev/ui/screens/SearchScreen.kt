@@ -24,6 +24,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalIconButton
@@ -35,8 +36,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -91,7 +90,6 @@ fun SearchScreen(
     onOpenFile: (FileItem) -> Unit,
     onOpenFolder: (String) -> Unit
 ) {
-    val pullToRefreshState = rememberPullToRefreshState()
     val listState = rememberLazyListState()
     val formattedTotal = NumberFormat.getInstance().format(indexerState.fileCount)
     val totalPages = ((totalResultsCount + pageSize - 1) / pageSize).coerceAtLeast(1)
@@ -119,38 +117,55 @@ fun SearchScreen(
             Spacer(modifier = Modifier.height(12.dp))
         }
 
-        OutlinedTextField(
-            value = query,
-            onValueChange = onQueryChange,
-            placeholder = {
-                Text(
-                    when {
-                        indexerState.isIndexing -> "Indexing files..."
-                        indexerState.fileCount == 0 -> "Pull down to index device files..."
-                        else -> "Search $formattedTotal indexed files..."
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            OutlinedTextField(
+                value = query,
+                onValueChange = onQueryChange,
+                placeholder = {
+                    Text(
+                        when {
+                            indexerState.isIndexing -> "Indexing files..."
+                            indexerState.fileCount == 0 -> "Tap refresh to index device files..."
+                            else -> "Search Anything..."
+                        }
+                    )
+                },
+                leadingIcon = {
+                    Icon(Icons.Default.Search, contentDescription = "Search icon")
+                },
+                trailingIcon = {
+                    if (query.isNotEmpty()) {
+                        IconButton(onClick = { onQueryChange("") }) {
+                            Icon(Icons.Default.Clear, contentDescription = "Clear search")
+                        }
                     }
+                },
+                singleLine = true,
+                shape = MaterialTheme.shapes.extraLarge,
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                ),
+                modifier = Modifier
+                    .weight(1f)
+                    .semantics { contentDescription = "Search files on device" }
+            )
+
+            FilledTonalIconButton(
+                onClick = { if (hasStorageAccess) onRefreshIndex() },
+                enabled = hasStorageAccess && !indexerState.isIndexing,
+                modifier = Modifier.size(48.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Refresh,
+                    contentDescription = "Refresh file index"
                 )
-            },
-            leadingIcon = {
-                Icon(Icons.Default.Search, contentDescription = "Search icon")
-            },
-            trailingIcon = {
-                if (query.isNotEmpty()) {
-                    IconButton(onClick = { onQueryChange("") }) {
-                        Icon(Icons.Default.Clear, contentDescription = "Clear search")
-                    }
-                }
-            },
-            singleLine = true,
-            shape = MaterialTheme.shapes.extraLarge,
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow
-            ),
-            modifier = Modifier
-                .fillMaxWidth()
-                .semantics { contentDescription = "Search files on device" }
-        )
+            }
+        }
 
         Spacer(modifier = Modifier.height(10.dp))
 
@@ -180,45 +195,30 @@ fun SearchScreen(
 
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val containerHeight = maxHeight
-            PullToRefreshBox(
-                isRefreshing = indexerState.isIndexing,
-                onRefresh = { if (hasStorageAccess) onRefreshIndex() },
-                state = pullToRefreshState,
-                indicator = {
-                    UnifiedPullToCenterIndicator(
-                        pullDistanceFraction = pullToRefreshState.distanceFraction,
-                        isIndexing = indexerState.isIndexing,
-                        indexedCount = indexerState.indexedCount,
-                        containerHeight = containerHeight,
-                        modifier = Modifier.align(Alignment.TopCenter)
-                    )
-                },
-                modifier = Modifier.fillMaxSize()
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { alpha = contentAlpha }
             ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer { alpha = contentAlpha }
-                ) {
-                    when {
-                        query.isBlank() && selectedExtensions.isEmpty() -> {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .verticalScroll(rememberScrollState()),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                EmptyStateCard(
-                                    icon = Icons.Default.Search,
-                                    title = "Instant Native File Search",
-                                    subtitle = if (indexerState.fileCount == 0) {
-                                        "Pull down to scan device storage, or rebuild from the Indexer tab."
-                                    } else {
-                                        "Powered by C++ file_indexer ($formattedTotal items indexed). Pull down to refresh or type a query."
-                                    }
-                                )
-                            }
+                when {
+                    query.isBlank() && selectedExtensions.isEmpty() -> {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState()),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            EmptyStateCard(
+                                icon = Icons.Default.Search,
+                                title = "Instant Native File Search",
+                                subtitle = if (indexerState.fileCount == 0) {
+                                    "Tap the refresh button next to the search bar to scan device storage."
+                                } else {
+                                    "Powered by C++ file_indexer ($formattedTotal items indexed). Tap refresh to update or type a query."
+                                }
+                            )
                         }
+                    }
                         results.isEmpty() && !isSearching -> {
                             Box(
                                 modifier = Modifier
@@ -315,10 +315,17 @@ fun SearchScreen(
                                     }
                                 }
                             }
-                        }
                     }
                 }
             }
+
+            UnifiedPullToCenterIndicator(
+                pullDistanceFraction = 0f,
+                isIndexing = indexerState.isIndexing,
+                indexedCount = indexerState.indexedCount,
+                containerHeight = containerHeight,
+                modifier = Modifier.align(Alignment.TopCenter)
+            )
         }
     }
 
