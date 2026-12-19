@@ -6,31 +6,41 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
 import androidx.compose.material.icons.filled.Apps
@@ -76,6 +86,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -413,7 +428,7 @@ fun ExpressiveSearchModeBar(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ExtensionPickerBottomSheet(
     extensionStats: List<ExtensionStat>,
@@ -422,14 +437,41 @@ fun ExtensionPickerBottomSheet(
     onApply: (Set<String>) -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scope = rememberCoroutineScope()
     var filterQuery by remember { mutableStateOf("") }
     var draftSelection by remember(selectedExtensions) { mutableStateOf(selectedExtensions) }
     val isDark = isSystemInDarkTheme()
+    val numberFormat = remember { NumberFormat.getInstance() }
+
+    val dismissSmoothly: () -> Unit = {
+        scope.launch { sheetState.hide() }.invokeOnCompletion {
+            if (!sheetState.isVisible) onDismiss()
+        }
+    }
 
     val filteredStats = remember(extensionStats, filterQuery) {
         val q = filterQuery.trim().lowercase().removePrefix(".")
         if (q.isEmpty()) extensionStats
         else extensionStats.filter { it.extension.contains(q) }
+    }
+
+    val sortedSelected = remember(draftSelection) {
+        draftSelection.sorted()
+    }
+
+    val blockSheetDragFromList = remember {
+        object : NestedScrollConnection {
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource
+            ): Offset = available
+
+            override suspend fun onPostFling(
+                consumed: Velocity,
+                available: Velocity
+            ): Velocity = available
+        }
     }
 
     ModalBottomSheet(
@@ -439,17 +481,34 @@ fun ExtensionPickerBottomSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .fillMaxHeight(0.75f)
         ) {
-            Text(
-                text = "Filter by Extension",
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.semantics { heading() }
-            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 4.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = "Filter by Extension",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.semantics { heading() }
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    val subtitle = if (filterQuery.isBlank()) {
+                        "${numberFormat.format(extensionStats.size)} extensions available"
+                    } else {
+                        "Showing ${numberFormat.format(filteredStats.size)} of ${numberFormat.format(extensionStats.size)}"
+                    }
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
 
             OutlinedTextField(
                 value = filterQuery,
@@ -465,113 +524,243 @@ fun ExtensionPickerBottomSheet(
                 },
                 singleLine = true,
                 shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
             )
 
-            if (filteredStats.isEmpty()) {
-                Text(
-                    text = if (extensionStats.isEmpty()) {
-                        "No indexed extensions yet. Pull down to scan device storage first."
-                    } else {
-                        "No extensions match \"$filterQuery\""
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(vertical = 16.dp)
-                )
-            } else {
-                FlowRow(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 320.dp)
-                        .verticalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    filteredStats.forEach { stat ->
-                        val isSelected = stat.extension in draftSelection
-                        val spec = getFileIconSpec(stat.extension, isDirectory = false)
-                        val dotColor = if (isDark) spec.darkFg else spec.lightFg
-                        val chipBg by animateColorAsState(
-                            targetValue = if (isSelected) {
-                                MaterialTheme.colorScheme.secondaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.surfaceContainerHigh
-                            },
-                            label = "extChipBg"
-                        )
-                        val chipFg by animateColorAsState(
-                            targetValue = if (isSelected) {
-                                MaterialTheme.colorScheme.onSecondaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.onSurface
-                            },
-                            label = "extChipFg"
-                        )
-
-                        Surface(
-                            color = chipBg,
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(14.dp))
-                                .semantics { this.selected = isSelected }
-                                .clickable(role = Role.Checkbox) {
-                                    draftSelection = if (isSelected) {
-                                        draftSelection - stat.extension
-                                    } else {
-                                        draftSelection + stat.extension
+            AnimatedVisibility(
+                visible = sortedSelected.isNotEmpty(),
+                enter = expandVertically() + fadeIn(),
+                exit = shrinkVertically() + fadeOut()
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        item(key = "selected_label") {
+                            Text(
+                                text = "Selected (${sortedSelected.size}):",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        items(sortedSelected, key = { ext -> ext }) { ext ->
+                            Surface(
+                                color = MaterialTheme.colorScheme.secondaryContainer,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable(role = Role.Button) {
+                                        draftSelection = draftSelection - ext
                                     }
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = ".$ext",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer
+                                    )
+                                    Icon(
+                                        imageVector = Icons.Default.Close,
+                                        contentDescription = "Remove .$ext",
+                                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        modifier = Modifier.size(14.dp)
+                                    )
                                 }
-                        ) {
+                            }
+                        }
+                    }
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                    )
+                }
+            }
+
+            BoxWithConstraints(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+            ) {
+                val availableWidthDp = (maxWidth - 32.dp).value.coerceAtLeast(120f)
+                val rows = remember(filteredStats, availableWidthDp) {
+                    packExtensionRows(filteredStats, availableWidthDp, numberFormat)
+                }
+
+                if (filteredStats.isEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(24.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = if (extensionStats.isEmpty()) {
+                                "No indexed extensions yet. Tap Refresh on the Search bar to scan device storage first."
+                            } else {
+                                "No extensions match \"$filterQuery\""
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                } else {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .nestedScroll(blockSheetDragFromList),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(
+                            count = rows.size,
+                            key = { index -> rows[index].first().extension }
+                        ) { index ->
+                            val rowItems = rows[index]
                             Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(8.dp)
-                                        .background(dotColor, CircleShape)
-                                )
-                                Text(
-                                    text = ".${stat.extension} · ${NumberFormat.getInstance().format(stat.count)}",
-                                    style = MaterialTheme.typography.labelLarge.copy(
-                                        fontFeatureSettings = "tnum"
-                                    ),
-                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-                                    color = chipFg
-                                )
+                                rowItems.forEach { stat ->
+                                    val isSelected = stat.extension in draftSelection
+                                    val spec = getFileIconSpec(stat.extension, isDirectory = false)
+                                    val dotColor = if (isDark) spec.darkFg else spec.lightFg
+                                    val chipBg = if (isSelected) {
+                                        MaterialTheme.colorScheme.secondaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceContainerHigh
+                                    }
+                                    val chipFg = if (isSelected) {
+                                        MaterialTheme.colorScheme.onSecondaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface
+                                    }
+
+                                    Surface(
+                                        color = chipBg,
+                                        shape = RoundedCornerShape(14.dp),
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .semantics { this.selected = isSelected }
+                                            .clickable(role = Role.Checkbox) {
+                                                draftSelection = if (isSelected) {
+                                                    draftSelection - stat.extension
+                                                } else {
+                                                    draftSelection + stat.extension
+                                                }
+                                            }
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(8.dp)
+                                                    .background(dotColor, CircleShape)
+                                            )
+                                            Text(
+                                                text = ".${stat.extension} · ${numberFormat.format(stat.count)}",
+                                                style = MaterialTheme.typography.labelLarge.copy(
+                                                    fontFeatureSettings = "tnum"
+                                                ),
+                                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                                color = chipFg,
+                                                maxLines = 1
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
                 }
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+            HorizontalDivider(
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+            )
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .imePadding()
             ) {
-                TextButton(
-                    onClick = { draftSelection = emptySet() },
-                    enabled = draftSelection.isNotEmpty()
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Clear")
-                }
-                Button(
-                    onClick = {
-                        onApply(draftSelection)
-                        onDismiss()
+                    OutlinedButton(
+                        onClick = { draftSelection = emptySet() },
+                        enabled = draftSelection.isNotEmpty(),
+                        shape = RoundedCornerShape(24.dp)
+                    ) {
+                        Text(
+                            if (draftSelection.isEmpty()) "Clear"
+                            else "Clear (${draftSelection.size})"
+                        )
                     }
-                ) {
-                    Text(
-                        if (draftSelection.isEmpty()) "Apply"
-                        else "Apply (${draftSelection.size})"
-                    )
+                    Button(
+                        onClick = {
+                            onApply(draftSelection)
+                            dismissSmoothly()
+                        },
+                        shape = RoundedCornerShape(24.dp),
+                        modifier = Modifier.height(44.dp)
+                    ) {
+                        Text(
+                            if (draftSelection.isEmpty()) "Apply"
+                            else "Apply (${draftSelection.size})"
+                        )
+                    }
                 }
             }
         }
     }
+}
+
+private fun packExtensionRows(
+    stats: List<ExtensionStat>,
+    maxRowWidthDp: Float,
+    numberFormat: NumberFormat
+): List<List<ExtensionStat>> {
+    if (stats.isEmpty()) return emptyList()
+    val rows = mutableListOf<List<ExtensionStat>>()
+    var currentRow = mutableListOf<ExtensionStat>()
+    var currentWidth = 0f
+    val spacingDp = 8f
+
+    for (stat in stats) {
+        val labelLen = stat.extension.length + 4 + numberFormat.format(stat.count).length
+        val estimatedWidth = 42f + (labelLen * 7.6f)
+        if (currentRow.isNotEmpty() && currentWidth + spacingDp + estimatedWidth > maxRowWidthDp) {
+            rows.add(currentRow)
+            currentRow = mutableListOf(stat)
+            currentWidth = estimatedWidth
+        } else {
+            if (currentRow.isNotEmpty()) currentWidth += spacingDp
+            currentRow.add(stat)
+            currentWidth += estimatedWidth
+        }
+    }
+    if (currentRow.isNotEmpty()) {
+        rows.add(currentRow)
+    }
+    return rows
 }
 
 @Composable
